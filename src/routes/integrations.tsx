@@ -21,7 +21,7 @@ function IntegrationsPage() {
   const groups = Object.keys(groupLabels) as IntegrationGroup[];
   return (
     <>
-      <PageHeader title="التكاملات" fr="Intégrations">مجمّعة حسب الدور. محرك Workers AI مهيّأ، أما بقية الخدمات فتحتاج ربطًا واختبارًا مستقلًا.</PageHeader>
+      <PageHeader title="التكاملات" fr="Intégrations">مجمّعة حسب الدور. Cloudflare Workers AI مهيّأ واختُبر النموذج مباشرة. يلزم اختبار أول تشغيل من داخل صفحة Hub لتأكيد المسار كاملًا؛ بقية الخدمات تحتاج ربطًا مستقلًا.</PageHeader>
       <Notice>
         التكاملات الخارجية لا تُعتبر متصلة حتى ينجح اختبارها من داخل التطبيق. محرك الذكاء الاصطناعي الحالي موجود في صفحة التنفيذ، ولا يستعمل مفاتيح Gemini أو Manus.
       </Notice>
