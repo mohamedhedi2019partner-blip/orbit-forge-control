@@ -27,3 +27,8 @@ npm run dev
 - TypeScript
 - React
 - Tailwind CSS
+
+## AI Hub — architecture & next steps
+- Routes: `/` overview, `/integrations`, `/workflows`, `/activity` (src/routes).
+- Data: `src/lib/hub-data.ts` (static; no backend yet). All integrations are "Not verified".
+- To connect a provider: 1) store its keys as server secrets in Lovable (Project Settings → Secrets), never in chat or code; 2) add `src/lib/<provider>.functions.ts` with a read-only health check; 3) OAuth providers (Figma, Canva, GitHub App) need a callback route under `src/routes/api/public/`; 4) only after the health check passes, mark it verified and record real events (needs a database such as Lovable Cloud).

@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## AI Hub rules
+- Integration, workflow and demo-event data live in `src/lib/hub-data.ts`; status only via `getStatus()` (why: one place enforces "not verified until tested").
+- Future provider calls go in `src/lib/<provider>.functions.ts` with secrets read from `process.env` in the handler (why: credentials never reach the client).
+- UI pieces live in `src/components/hub/`; layout shell wraps `<Outlet />` in `__root.tsx`, html is `lang="ar" dir="rtl" class="dark"`.

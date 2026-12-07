@@ -1,0 +1,93 @@
+export type IntegrationStatus = "not_verified" | "configured" | "verified" | "error";
+export type IntegrationGroup = "design" | "build" | "data" | "hosting" | "analytics" | "research";
+
+export interface Integration {
+  id: string;
+  name: string;
+  group: IntegrationGroup;
+  role: string;
+  setup: string[];
+  /** Server-side secret names that a future integration would need. Never values. */
+  secretNames: string[];
+  docsUrl: string;
+}
+
+export const groupLabels: Record<IntegrationGroup, { ar: string; fr: string }> = {
+  design: { ar: "التصميم", fr: "Design" },
+  build: { ar: "البناء", fr: "Développement" },
+  data: { ar: "البيانات / الخادم", fr: "Données / Backend" },
+  hosting: { ar: "الاستضافة / البنية التحتية", fr: "Hébergement" },
+  analytics: { ar: "التحليلات", fr: "Analytique" },
+  research: { ar: "البحث / الأتمتة", fr: "Recherche / Automatisation" },
+};
+
+export const statusLabels: Record<IntegrationStatus, { ar: string; en: string }> = {
+  not_verified: { ar: "غير متحقق", en: "Not verified" },
+  configured: { ar: "مُعدّ — بانتظار الاختبار", en: "Configured" },
+  verified: { ar: "متحقق", en: "Verified" },
+  error: { ar: "خطأ", en: "Error" },
+};
+
+export const integrations: Integration[] = [
+  { id: "figma", name: "Figma", group: "design", role: "ملفات التصميم والنماذج", setup: ["إنشاء OAuth app في Figma Developers", "تخزين FIGMA_CLIENT_SECRET كسرّ على الخادم", "إضافة مسار OAuth callback واختباره"], secretNames: ["FIGMA_CLIENT_ID", "FIGMA_CLIENT_SECRET"], docsUrl: "https://www.figma.com/developers/api" },
+  { id: "canva", name: "Canva", group: "design", role: "المواد التسويقية والرسومات", setup: ["التسجيل في Canva Connect API", "إعداد OAuth مع PKCE على الخادم", "اختبار قراءة التصاميم"], secretNames: ["CANVA_CLIENT_ID", "CANVA_CLIENT_SECRET"], docsUrl: "https://www.canva.dev/docs/connect/" },
+  { id: "lovable", name: "Lovable", group: "build", role: "بناء الواجهات والتطبيق", setup: ["هذا التطبيق مبني على Lovable، لكن لا يوجد API مربوط بعد", "تحديد ما يجب عرضه (مشاريع، حالة النشر)", "ربطه عبر API رسمي عند توفره"], secretNames: [], docsUrl: "https://docs.lovable.dev" },
+  { id: "replit", name: "Replit", group: "build", role: "بيئة تجريب وتشغيل الكود", setup: ["التحقق من توفر API مناسب", "تخزين الرمز كسرّ على الخادم", "اختبار قراءة المشاريع"], secretNames: ["REPLIT_TOKEN"], docsUrl: "https://docs.replit.com" },
+  { id: "github", name: "GitHub", group: "build", role: "المستودعات والمراجعة (PR)", setup: ["إنشاء GitHub App بصلاحيات قراءة فقط", "تخزين المفتاح الخاص كسرّ على الخادم", "اختبار قراءة المستودعات والـ PRs"], secretNames: ["GITHUB_APP_ID", "GITHUB_PRIVATE_KEY"], docsUrl: "https://docs.github.com/en/apps" },
+  { id: "supabase", name: "Supabase", group: "data", role: "قاعدة البيانات والمصادقة", setup: ["اختيار: Lovable Cloud أو مشروع Supabase خارجي", "تخزين المفاتيح الخاصة على الخادم فقط", "اختبار استعلام صحّي"], secretNames: ["SUPABASE_URL", "SUPABASE_SERVICE_KEY"], docsUrl: "https://supabase.com/docs" },
+  { id: "cloudflare", name: "Cloudflare", group: "hosting", role: "DNS والحماية والـ Workers", setup: ["إنشاء API Token بصلاحيات قراءة محددة", "تخزينه كسرّ على الخادم", "اختبار قراءة المناطق (zones)"], secretNames: ["CLOUDFLARE_API_TOKEN"], docsUrl: "https://developers.cloudflare.com/api/" },
+  { id: "vercel", name: "Vercel", group: "hosting", role: "نشر الواجهات الأمامية", setup: ["إنشاء Access Token بنطاق فريق محدد", "تخزينه كسرّ على الخادم", "اختبار قراءة عمليات النشر"], secretNames: ["VERCEL_TOKEN"], docsUrl: "https://vercel.com/docs/rest-api" },
+  { id: "railway", name: "Railway", group: "hosting", role: "الخدمات الخلفية والقواعد", setup: ["إنشاء API Token", "تخزينه كسرّ على الخادم", "اختبار استعلام GraphQL للمشاريع"], secretNames: ["RAILWAY_TOKEN"], docsUrl: "https://docs.railway.com/reference/public-api" },
+  { id: "posthog", name: "PostHog", group: "analytics", role: "تحليلات المنتج والمراقبة", setup: ["إنشاء Personal API Key بصلاحيات قراءة", "تخزينه كسرّ على الخادم", "اختبار قراءة الأحداث"], secretNames: ["POSTHOG_API_KEY", "POSTHOG_HOST"], docsUrl: "https://posthog.com/docs/api" },
+  { id: "firecrawl", name: "Firecrawl", group: "research", role: "جمع محتوى الويب للبحث", setup: ["الحصول على API Key (قد يستهلك رصيدًا مدفوعًا)", "تخزينه كسرّ على الخادم", "اختبار طلب واحد صغير"], secretNames: ["FIRECRAWL_API_KEY"], docsUrl: "https://docs.firecrawl.dev" },
+  { id: "tinyfish", name: "TinyFish", group: "research", role: "أتمتة مهام الويب", setup: ["مراجعة شروط الاستخدام والتسعير", "تخزين المفتاح كسرّ على الخادم", "اختبار مهمة تجريبية"], secretNames: ["TINYFISH_API_KEY"], docsUrl: "https://www.tinyfish.ai" },
+];
+
+/**
+ * No integration is tested inside this app yet, so every status is "not_verified".
+ * A status may only change when a server-side health check for that provider passes.
+ */
+export const verifiedIntegrationIds: ReadonlySet<string> = new Set();
+
+export function getStatus(id: string): IntegrationStatus {
+  return verifiedIntegrationIds.has(id) ? "verified" : "not_verified";
+}
+
+export interface Stage {
+  id: string;
+  ar: string;
+  en: string;
+  services: string[];
+  description: string;
+}
+
+export const workflow: Stage[] = [
+  { id: "plan", ar: "التخطيط", en: "Plan", services: ["firecrawl", "tinyfish"], description: "جمع المتطلبات والبحث عن المراجع." },
+  { id: "design", ar: "التصميم", en: "Design", services: ["figma", "canva"], description: "النماذج والواجهات والمواد المرئية." },
+  { id: "build", ar: "البناء", en: "Build", services: ["lovable", "replit", "supabase"], description: "بناء التطبيق وقاعدة البيانات." },
+  { id: "review", ar: "المراجعة", en: "Review", services: ["github"], description: "مراجعة الكود عبر Pull Requests." },
+  { id: "deploy", ar: "النشر", en: "Deploy", services: ["vercel", "railway", "cloudflare"], description: "النشر والـ DNS والحماية." },
+  { id: "monitor", ar: "المراقبة", en: "Monitor", services: ["posthog"], description: "متابعة الاستخدام والأخطاء." },
+];
+
+export interface ActivityEvent {
+  id: string;
+  source: "demo" | "real";
+  title: string;
+  service?: string;
+  at: string;
+}
+
+/** Static local demo events. No real events exist until integrations are verified. */
+export const demoEvents: ActivityEvent[] = [
+  { id: "d1", source: "demo", title: "تم إنشاء لوحة AI Hub (MVP)", at: "2026-12-07T11:46:00Z" },
+  { id: "d2", source: "demo", title: "إضافة 12 تكاملًا بحالة «غير متحقق»", service: "github", at: "2026-12-07T11:47:00Z" },
+  { id: "d3", source: "demo", title: "اقتراح مسار العمل Plan → Monitor", at: "2026-12-07T11:48:00Z" },
+  { id: "d4", source: "demo", title: "مثال: نشر تجريبي (غير حقيقي)", service: "vercel", at: "2026-12-07T11:49:00Z" },
+];
+
+export const realEvents: ActivityEvent[] = [];
+
+export function integrationName(id: string): string {
+  return integrations.find((i) => i.id === id)?.name ?? id;
+}
