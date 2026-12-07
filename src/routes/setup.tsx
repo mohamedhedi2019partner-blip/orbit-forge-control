@@ -15,10 +15,10 @@ export const Route = createFileRoute("/setup")({
 });
 
 const steps = [
-  { t: "تأكد من تفعيل Email", d: "Supabase → Authentication → Sign In / Providers → Email." },
-  { t: "اضبط عنوان الموقع", d: "Authentication → URL Configuration → Site URL." },
-  { t: "أضف روابط الرجوع", d: "أضف رابط النشر ورابط المعاينة، مع المسار /run." },
-  { t: "افتح صفحة التنفيذ", d: "من القائمة اختر تنفيذ، واكتب بريدك ليرسلك Supabase رابط الدخول." },
+  { t: "اترك Email مفعّلًا", d: "تسجيل الدخول بالبريد مفعّل افتراضيًا في Supabase." },
+  { t: "اضبط Site URL", d: "Supabase → Authentication → URL Configuration." },
+  { t: "أضف Redirect URLs", d: "أضف رابط النشر ورابط المعاينة مع المسار /run." },
+  { t: "استعمل رابط الدخول", d: "افتح تنفيذ، اكتب بريدك، ثم افتح رابط Supabase الذي يصلك." },
 ];
 
 function SetupPage() {
@@ -39,8 +39,8 @@ function SetupPage() {
         </div>
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
           {configured
-            ? "إعدادات الاتصال موجودة، لكن تسجيل الدخول لم يُضف ولم يُختبر بعد."
-            : "لا توجد إعدادات اتصال بـ Supabase في التطبيق. لا يوجد نموذج تسجيل دخول، وصفحات اللوحة تعرض بيانات تجريبية فقط."}
+            ? "رابط Supabase والمفتاح العام موجودان. تسجيل الدخول بالبريد مبرمج؛ يلزم السماح بعنوان الرجوع في URL Configuration."
+            : "إعدادات الاتصال بـ Supabase غير موجودة؛ يلزم ربط المشروع أولًا."}
         </p>
       </section>
 
