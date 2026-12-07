@@ -70,7 +70,7 @@ function RunPage() {
     try {
       const { error: authError } = await supabase.auth.signInWithOtp({
         email: email.trim(),
-        options: { emailRedirectTo: window.location.origin + "/run" },
+        options: { emailRedirectTo: "https://orbit-forge-control.vercel.app/run" },
       });
       if (authError) throw authError;
       setEmailSent(true);
