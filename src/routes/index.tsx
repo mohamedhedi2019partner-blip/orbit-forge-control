@@ -18,7 +18,8 @@ export const Route = createFileRoute("/")({
 });
 
 function Overview() {
-  const verified = integrations.filter((i) => getStatus(i.id) === "verified").length;
+  const configured = integrations.filter((i) => getStatus(i.id) === "configured").length;
+  const needsSetup = integrations.filter((i) => getStatus(i.id) === "not_verified").length;
   return (
     <>
       <PageHeader title="لوحة AI Hub" fr="Vue d'ensemble">
@@ -30,8 +31,8 @@ function Overview() {
       <section aria-labelledby="sum" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <h2 id="sum" className="sr-only">ملخص الحالة</h2>
         <Stat label="التكاملات" value={integrations.length} />
-        <Stat label="متحقق" value={verified} />
-        <Stat label="غير متحقق" value={integrations.length - verified} />
+        <Stat label="مهيأ" value={configured} />
+        <Stat label="يحتاج ربط" value={needsSetup} />
         <Stat label="أحداث حقيقية" value={0} />
       </section>
 
