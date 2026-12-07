@@ -167,14 +167,14 @@ function RunPage() {
               id="task-prompt"
               value={prompt}
               onChange={(event) => setPrompt(event.target.value)}
-              maxLength={1600}
+              maxLength={3000}
               rows={6}
               placeholder="اكتب المهمة بالتفصيل…"
               disabled={submitting}
               className="w-full resize-y rounded-lg border border-input bg-background p-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             />
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="text-xs text-muted-foreground">{prompt.length}/1600</span>
+              <span className="text-xs text-muted-foreground">{prompt.length}/3000</span>
               <button type="submit" disabled={!prompt.trim() || submitting} className="min-h-11 rounded-lg bg-primary px-5 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">
                 {submitting ? "الفريق يخدم…" : "شغّل الفريق"}
               </button>
