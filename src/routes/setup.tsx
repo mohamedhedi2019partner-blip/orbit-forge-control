@@ -15,12 +15,10 @@ export const Route = createFileRoute("/setup")({
 });
 
 const steps = [
-  { t: "افتح Connectors في محرر Lovable", d: "ثم اختر Supabase واضغط Connect Supabase." },
-  { t: "سجّل الدخول إلى Supabase", d: "وامنح الصلاحية للمؤسسة التي تملك المشروع." },
-  { t: "اختر المشروع Ai hub", d: "المعرّف: ovgfbuvxzicivyvdjsxq · eu-west-1" },
-  { t: "فعّل Email في Supabase", d: "Authentication → Providers → Email." },
-  { t: "أضف عناوين إعادة التوجيه", d: "عنوان المعاينة، وعنوان النشر عند النشر لاحقًا." },
-  { t: "اطلب المتابعة في المحادثة", d: "لإضافة تسجيل الدخول وقفل صفحات اللوحة." },
+  { t: "تأكد من تفعيل Email", d: "Supabase → Authentication → Sign In / Providers → Email." },
+  { t: "اضبط عنوان الموقع", d: "Authentication → URL Configuration → Site URL." },
+  { t: "أضف روابط الرجوع", d: "أضف رابط النشر ورابط المعاينة، مع المسار /run." },
+  { t: "افتح صفحة التنفيذ", d: "من القائمة اختر تنفيذ، واكتب بريدك ليرسلك Supabase رابط الدخول." },
 ];
 
 function SetupPage() {
@@ -28,7 +26,7 @@ function SetupPage() {
   return (
     <>
       <PageHeader title="الإعداد وتسجيل الدخول" fr="Configuration">
-        تسجيل الدخول غير مفعّل عمدًا حتى يُربط مشروع Supabase ويُختبر.
+        صفحة التنفيذ تستعمل رابط دخول يُرسل إلى البريد الإلكتروني عبر Supabase؛ لا يلزم إعداد Google OAuth.
       </PageHeader>
 
       <section aria-labelledby="status" className="mb-8 rounded-xl border border-border bg-card p-5">
@@ -46,7 +44,7 @@ function SetupPage() {
         </p>
       </section>
 
-      <Notice>لا تلصق أي مفتاح في المحادثة. الربط من المحرر يضبط الإعدادات العامة بنفسه، والمفاتيح السرية مكانها Project Settings → Secrets فقط.</Notice>
+      <Notice>لا تلصق أي مفتاح في المحادثة. لا يحتاج تسجيل الدخول عبر البريد إلى مفتاح إضافي في الواجهة.</Notice>
 
       <section aria-labelledby="steps">
         <h2 id="steps" className="mb-3 text-lg font-semibold">خطوات الربط</h2>
