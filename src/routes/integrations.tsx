@@ -21,9 +21,9 @@ function IntegrationsPage() {
   const groups = Object.keys(groupLabels) as IntegrationGroup[];
   return (
     <>
-      <PageHeader title="التكاملات" fr="Intégrations">مجمّعة حسب الدور. لا يوجد أي اتصال حقيقي بعد.</PageHeader>
+      <PageHeader title="التكاملات" fr="Intégrations">مجمّعة حسب الدور. محرك Workers AI مهيّأ، أما بقية الخدمات فتحتاج ربطًا واختبارًا مستقلًا.</PageHeader>
       <Notice>
-        كل البطاقات تبدأ بحالة <strong>غير متحقق / Not verified</strong>. لن تتغيّر الحالة إلا بعد إعداد المفاتيح كأسرار على الخادم ونجاح اختبار اتصال حقيقي من هذا التطبيق.
+        التكاملات الخارجية لا تُعتبر متصلة حتى ينجح اختبارها من داخل التطبيق. محرك الذكاء الاصطناعي الحالي موجود في صفحة التنفيذ، ولا يستعمل مفاتيح Gemini أو Manus.
       </Notice>
       <div className="space-y-8">
         {groups.map((g) => (
