@@ -33,3 +33,4 @@ use the editor.
 - Integration, workflow and demo-event data live in `src/lib/hub-data.ts`; status only via `getStatus()` (why: one place enforces "not verified until tested").
 - Future provider calls go in `src/lib/<provider>.functions.ts` with secrets read from `process.env` in the handler (why: credentials never reach the client).
 - UI pieces live in `src/components/hub/`; layout shell wraps `<Outlet />` in `__root.tsx`, html is `lang="ar" dir="rtl" class="dark"`.
+- Sign-in readiness only via `getAuthConfigStatus()` in `src/lib/auth-config.ts`; no sign-in UI until Supabase is linked and tested (why: never ship a login that cannot work).

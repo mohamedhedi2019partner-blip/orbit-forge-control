@@ -6,6 +6,7 @@ const nav = [
   { to: "/integrations", ar: "التكاملات", fr: "Intégrations", icon: "⧉" },
   { to: "/workflows", ar: "المسار", fr: "Workflows", icon: "⇢" },
   { to: "/activity", ar: "السجل", fr: "Activité", icon: "☰" },
+  { to: "/setup", ar: "الإعداد", fr: "Config", icon: "⚙" },
 ] as const;
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -29,7 +30,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </header>
       <main className="mx-auto max-w-5xl px-4 py-6">{children}</main>
-      <nav aria-label="التنقل السفلي" className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 border-t border-border bg-card md:hidden">
+      <nav aria-label="التنقل السفلي" className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t border-border bg-card md:hidden">
         {nav.map((n) => (
           <Link key={n.to} to={n.to} activeOptions={{ exact: n.to === "/" }}
             className="flex min-h-16 flex-col items-center justify-center gap-0.5 text-xs text-muted-foreground"
