@@ -39,6 +39,7 @@ export const integrations: Integration[] = [
   { id: "vercel", name: "Vercel", group: "hosting", role: "نشر الواجهات الأمامية", setup: ["إنشاء Access Token بنطاق فريق محدد", "تخزينه كسرّ على الخادم", "اختبار قراءة عمليات النشر"], secretNames: ["VERCEL_TOKEN"], docsUrl: "https://vercel.com/docs/rest-api" },
   { id: "railway", name: "Railway", group: "hosting", role: "الخدمات الخلفية والقواعد", setup: ["إنشاء API Token", "تخزينه كسرّ على الخادم", "اختبار استعلام GraphQL للمشاريع"], secretNames: ["RAILWAY_TOKEN"], docsUrl: "https://docs.railway.com/reference/public-api" },
   { id: "posthog", name: "PostHog", group: "analytics", role: "تحليلات المنتج والمراقبة", setup: ["إنشاء Personal API Key بصلاحيات قراءة", "تخزينه كسرّ على الخادم", "اختبار قراءة الأحداث"], secretNames: ["POSTHOG_API_KEY", "POSTHOG_HOST"], docsUrl: "https://posthog.com/docs/api" },
+  { id: "cloudflare-ai", name: "Cloudflare Workers AI", group: "research", role: "محرك نموذج GLM-4.7 Flash بأربعة أدوار متعاونة", setup: ["تم نشر Worker orbit-forge-ai وربطه بقاعدة Supabase", "نجح اختبار مباشر للنموذج GLM-4.7 Flash", "باقي اختبار التشغيل من داخل صفحة Hub بعد تسجيل الدخول"], secretNames: [], docsUrl: "https://developers.cloudflare.com/workers-ai/platform/pricing/" },
   { id: "firecrawl", name: "Firecrawl", group: "research", role: "جمع محتوى الويب للبحث", setup: ["الحصول على API Key (قد يستهلك رصيدًا مدفوعًا)", "تخزينه كسرّ على الخادم", "اختبار طلب واحد صغير"], secretNames: ["FIRECRAWL_API_KEY"], docsUrl: "https://docs.firecrawl.dev" },
   { id: "tinyfish", name: "TinyFish", group: "research", role: "أتمتة مهام الويب", setup: ["مراجعة شروط الاستخدام والتسعير", "تخزين المفتاح كسرّ على الخادم", "اختبار مهمة تجريبية"], secretNames: ["TINYFISH_API_KEY"], docsUrl: "https://www.tinyfish.ai" },
 ];
@@ -48,9 +49,12 @@ export const integrations: Integration[] = [
  * A status may only change when a server-side health check for that provider passes.
  */
 export const verifiedIntegrationIds: ReadonlySet<string> = new Set();
+export const configuredIntegrationIds: ReadonlySet<string> = new Set(["cloudflare-ai"]);
 
 export function getStatus(id: string): IntegrationStatus {
-  return verifiedIntegrationIds.has(id) ? "verified" : "not_verified";
+  if (verifiedIntegrationIds.has(id)) return "verified";
+  if (configuredIntegrationIds.has(id)) return "configured";
+  return "not_verified";
 }
 
 export interface Stage {
