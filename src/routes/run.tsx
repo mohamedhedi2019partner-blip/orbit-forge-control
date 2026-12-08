@@ -5,7 +5,7 @@ import { Notice, PageHeader } from "@/components/hub/PageHeader";
 import { supabase } from "@/integrations/supabase/client";
 
 type AgentResult = { name: string; result: string };
-type DispatchResult = {
+type WorkerResult = {
   success?: boolean;
   taskId?: string;
   final?: string;
@@ -19,8 +19,15 @@ type DispatchResult = {
   error?: string;
   detail?: string;
 };
+type DispatchResponse = {
+  run?: { id?: string; status?: string };
+  result?: WorkerResult;
+  error?: string;
+  message?: string;
+  details?: string;
+};
 
-const AI_WORKER_URL = "https://orbit-forge-ai.mohamedhedi2019partner.workers.dev";
+const DISPATCH_URL = "https://ovgfbuvxzicivyvdjsxq.supabase.co/functions/v1/orbit-forge-dispatch";
 
 export const Route = createFileRoute("/run")({
   head: () => ({
@@ -35,111 +42,48 @@ export const Route = createFileRoute("/run")({
 function RunPage() {
   const [session, setSession] = useState<Session | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [showMagicLink, setShowMagicLink] = useState(false);
-  const [showPasswordSetup, setShowPasswordSetup] = useState(false);
-  const [emailSent, setEmailSent] = useState(false);
-  const [authBusy, setAuthBusy] = useState(false);
   const [prompt, setPrompt] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [result, setResult] = useState<DispatchResult | null>(null);
+  const [result, setResult] = useState<WorkerResult | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
     let active = true;
-    supabase.auth.getSession().then(({ data }) => {
-      if (active) {
-        setSession(data.session);
-        setCheckingSession(false);
-      }
-    });
     const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession);
-      setCheckingSession(false);
+      if (active) setSession(nextSession);
     });
+
+    async function startGuestSession() {
+      try {
+        const { data, error: sessionError } = await supabase.auth.getSession();
+        if (sessionError) throw sessionError;
+        if (data.session) {
+          if (active) setSession(data.session);
+          return;
+        }
+
+        const { data: guestData, error: guestError } = await supabase.auth.signInAnonymously();
+        if (guestError) {
+          if (/anonymous|disabled|not enabled|signups not allowed/i.test(guestError.message)) {
+            throw new Error("الدخول كضيف موش مفعّل بعد في إعدادات Supabase. يلزم تفعيل Anonymous Sign-Ins مرة واحدة، وبعدها تدخل ديريكت بلا إيميل ولا كلمة سر.");
+          }
+          throw guestError;
+        }
+        if (!guestData.session) throw new Error("ما نجّمش ننشئ جلسة ضيف. عاود افتح الصفحة.");
+        if (active) setSession(guestData.session);
+      } catch (cause) {
+        if (active) setError(cause instanceof Error ? cause.message : "تعذّر فتح جلسة الضيف.");
+      } finally {
+        if (active) setCheckingSession(false);
+      }
+    }
+
+    void startGuestSession();
     return () => {
       active = false;
       listener.subscription.unsubscribe();
     };
   }, []);
-
-  async function signInWithPassword(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!email.trim() || !password || authBusy) return;
-    setAuthBusy(true);
-    setError("");
-    try {
-      const { error: authError } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
-        password,
-      });
-      if (authError) throw authError;
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "تعذّر تسجيل الدخول.");
-    } finally {
-      setAuthBusy(false);
-    }
-  }
-
-  async function sendMagicLink(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!email.trim() || authBusy) return;
-    setAuthBusy(true);
-    setError("");
-    setEmailSent(false);
-    try {
-      const { error: authError } = await supabase.auth.signInWithOtp({
-        email: email.trim(),
-        options: { emailRedirectTo: "https://orbit-forge-control.vercel.app/run" },
-      });
-      if (authError) throw authError;
-      setEmailSent(true);
-    } catch (cause) {
-      const message = cause instanceof Error ? cause.message : "تعذّر إرسال رابط الدخول.";
-      setError(/rate limit|too many requests|429/i.test(message)
-        ? "Supabase ما زال محدّد إرسال الرسائل. ما تعاودش المحاولة توّة؛ استعمل كلمة السر إذا سبق عيّنتها."
-        : message);
-    } finally {
-      setAuthBusy(false);
-    }
-  }
-
-  async function savePassword(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (authBusy) return;
-    if (newPassword.length < 8) {
-      setError("كلمة السر لازمها 8 أحرف على الأقل.");
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setError("كلمتا السر موش متطابقتين.");
-      return;
-    }
-    setAuthBusy(true);
-    setError("");
-    try {
-      const { error: authError } = await supabase.auth.updateUser({ password: newPassword });
-      if (authError) throw authError;
-      setNewPassword("");
-      setConfirmPassword("");
-      setShowPasswordSetup(false);
-      setError("");
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "تعذّر حفظ كلمة السر.");
-    } finally {
-      setAuthBusy(false);
-    }
-  }
-
-  async function signOut() {
-    setError("");
-    const { error: authError } = await supabase.auth.signOut();
-    if (authError) setError(authError.message);
-    setResult(null);
-  }
 
   async function submitTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -148,19 +92,20 @@ function RunPage() {
     setError("");
     setResult(null);
     try {
-      const response = await fetch(AI_WORKER_URL + "/run", {
+      const response = await fetch(DISPATCH_URL, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          apikey: supabase.supabaseKey,
           Authorization: "Bearer " + session.access_token,
         },
         body: JSON.stringify({ prompt: prompt.trim() }),
       });
-      const data = (await response.json()) as DispatchResult;
-      if (!response.ok || !data.success) {
-        throw new Error(data.error || data.detail || "تعذّر تشغيل فريق الذكاء الاصطناعي.");
+      const data = (await response.json()) as DispatchResponse;
+      if (!response.ok || data.result?.success !== true) {
+        throw new Error(data.details || data.message || data.error || data.result?.error || "تعذّر تشغيل فريق الذكاء الاصطناعي.");
       }
-      setResult(data);
+      setResult(data.result);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "تعذّر تشغيل المهمة.");
     } finally {
@@ -175,84 +120,16 @@ function RunPage() {
       </PageHeader>
 
       <Notice>
-        المحرك الحالي يستعمل نموذجًا واحدًا مفتوحًا عبر Cloudflare Workers AI، موزّعًا على أربعة أدوار. لا يستدعي Gemini أو Manus ولا ينشئ مهام مدفوعة. الحماية محددة في 20 مهمة يوميًا للمشروع و10 لكل حساب.
+        المحرك الحالي يستعمل نموذجًا واحدًا عبر Cloudflare Workers AI موزّعًا على أربعة أدوار. لا يستدعي Gemini أو Manus ولا ينشئ مهام مدفوعة. الحماية محددة في 20 مهمة يوميًا للمشروع و10 لكل جلسة ضيف.
       </Notice>
 
       <section className="rounded-xl border border-border bg-card p-5">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="font-semibold">حالة الحساب</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {checkingSession ? "جارٍ التحقق من الجلسة…" : session ? session.user.email : "ادخل بالبريد وكلمة السر."}
-            </p>
-          </div>
-          {session && (
-            <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => setShowPasswordSetup((value) => !value)} className="min-h-10 rounded-lg border border-border px-3 text-sm hover:bg-secondary">
-                {showPasswordSetup ? "إغلاق" : "إعداد كلمة سر"}
-              </button>
-              <button type="button" onClick={signOut} className="min-h-10 rounded-lg border border-border px-3 text-sm hover:bg-secondary">
-                تسجيل الخروج
-              </button>
-            </div>
-          )}
+        <div className="mb-4">
+          <h2 className="font-semibold">الدخول التجريبي</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {checkingSession ? "جارٍ فتح جلسة ضيف آمنة…" : session ? "دخلت كضيف — ما طلبنا منك لا إيميل لا كلمة سر." : "تعذّر فتح جلسة الضيف."}
+          </p>
         </div>
-
-        {!session && !checkingSession && (
-          <div className="space-y-4">
-            <form onSubmit={signInWithPassword} className="space-y-3">
-              <label htmlFor="login-email" className="block text-sm font-medium">البريد الإلكتروني</label>
-              <input
-                id="login-email"
-                type="email"
-                autoComplete="username"
-                required
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                placeholder="name@example.com"
-                className="min-h-11 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              />
-              <label htmlFor="login-password" className="block text-sm font-medium">كلمة السر</label>
-              <input
-                id="login-password"
-                type="password"
-                autoComplete="current-password"
-                required
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                className="min-h-11 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              />
-              <button type="submit" disabled={authBusy || !email.trim() || !password} className="min-h-11 w-full rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">
-                {authBusy ? "جارٍ التحقق…" : "دخول"}
-              </button>
-            </form>
-            <button type="button" onClick={() => { setShowMagicLink((value) => !value); setError(""); }} className="text-sm text-primary underline underline-offset-4">
-              {showMagicLink ? "إخفاء الدخول بالبريد" : "ما عنديش كلمة سر؟ رابط دخول لمرة واحدة"}
-            </button>
-            {showMagicLink && (
-              <form onSubmit={sendMagicLink} className="space-y-3 rounded-lg border border-border p-3">
-                <p className="text-sm text-muted-foreground">استعملها مرة واحدة فقط لتأكيد هويتك، وبعد الدخول عيّن كلمة سر من زر «إعداد كلمة سر».</p>
-                <button type="submit" disabled={authBusy || !email.trim()} className="min-h-11 rounded-lg border border-border px-4 text-sm font-semibold disabled:opacity-50">
-                  {authBusy ? "جارٍ الإرسال…" : "ابعث رابط الدخول"}
-                </button>
-                {emailSent && <p role="status" className="text-sm text-success">تم إرسال الرابط. افتحه للرجوع إلى الموقع.</p>}
-              </form>
-            )}
-          </div>
-        )}
-
-        {session && showPasswordSetup && (
-          <form onSubmit={savePassword} className="mb-5 space-y-3 rounded-lg border border-border p-3">
-            <p className="text-sm text-muted-foreground">عيّن كلمة سر لحسابك بعد الدخول الموثّق. من المرة القادمة تدخل من غير إيميل.</p>
-            <label htmlFor="new-password" className="block text-sm font-medium">كلمة السر الجديدة (8 أحرف على الأقل)</label>
-            <input id="new-password" type="password" autoComplete="new-password" minLength={8} required value={newPassword} onChange={(event) => setNewPassword(event.target.value)} className="min-h-11 w-full rounded-lg border border-input bg-background px-3 text-sm" />
-            <label htmlFor="confirm-password" className="block text-sm font-medium">عاود كلمة السر</label>
-            <input id="confirm-password" type="password" autoComplete="new-password" minLength={8} required value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} className="min-h-11 w-full rounded-lg border border-input bg-background px-3 text-sm" />
-            <button type="submit" disabled={authBusy || !newPassword || !confirmPassword} className="min-h-11 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50">
-              {authBusy ? "جارٍ الحفظ…" : "احفظ كلمة السر"}
-            </button>
-          </form>
-        )}
 
         {session && (
           <form onSubmit={submitTask} className="space-y-3">
