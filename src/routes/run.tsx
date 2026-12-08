@@ -46,6 +46,9 @@ function RunPage() {
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<WorkerResult | null>(null);
   const [error, setError] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [loggingIn, setLoggingIn] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -84,6 +87,28 @@ function RunPage() {
       listener.subscription.unsubscribe();
     };
   }, []);
+
+  async function signInWithEmail(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!email.trim() || !password || loggingIn) return;
+    setLoggingIn(true);
+    setError("");
+    try {
+      const { data, error: loginError } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
+      if (loginError) throw loginError;
+      if (!data.session) throw new Error("تم تسجيل الدخول لكن ما وصلتناش جلسة صالحة. عاود المحاولة.");
+      setSession(data.session);
+      setPassword("");
+      setError("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذّر تسجيل الدخول بالبريد وكلمة السر.");
+    } finally {
+      setLoggingIn(false);
+    }
+  }
 
   async function submitTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -127,9 +152,40 @@ function RunPage() {
         <div className="mb-4">
           <h2 className="font-semibold">الدخول التجريبي</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            {checkingSession ? "جارٍ فتح جلسة ضيف آمنة…" : session ? "دخلت كضيف — ما طلبنا منك لا إيميل لا كلمة سر." : "تعذّر فتح جلسة الضيف."}
+            {checkingSession ? "جارٍ فتح جلسة ضيف آمنة…" : session ? "الجلسة جاهزة — تنجم تبدأ الخدمة." : "جلسة الضيف موش مفعّلة. تنجم تدخل بحسابك العادي."}
           </p>
         </div>
+
+        {!checkingSession && !session && (
+          <form onSubmit={signInWithEmail} className="mb-5 space-y-3 rounded-lg border border-border p-4">
+            <h3 className="font-medium">الدخول بالحساب العادي</h3>
+            <label htmlFor="login-email" className="block text-sm">البريد الإلكتروني</label>
+            <input
+              id="login-email"
+              type="email"
+              autoComplete="username"
+              required
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              className="w-full rounded-lg border border-input bg-background p-3 text-sm"
+              placeholder="name@example.com"
+            />
+            <label htmlFor="login-password" className="block text-sm">كلمة السر</label>
+            <input
+              id="login-password"
+              type="password"
+              autoComplete="current-password"
+              required
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              className="w-full rounded-lg border border-input bg-background p-3 text-sm"
+            />
+            <button type="submit" disabled={!email.trim() || !password || loggingIn}
+              className="min-h-11 w-full rounded-lg border border-primary bg-primary px-5 text-sm font-semibold text-primary-foreground disabled:opacity-50">
+              {loggingIn ? "جارٍ تسجيل الدخول…" : "ادخل للحساب"}
+            </button>
+          </form>
+        )}
 
         {session && (
           <form onSubmit={submitTask} className="space-y-3">
