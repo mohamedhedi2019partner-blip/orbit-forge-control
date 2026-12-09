@@ -132,6 +132,23 @@ function RunPage() {
     }
   }
 
+  async function signInWithGoogle() {
+    if (authBusy) return;
+    setAuthBusy(true);
+    setError("");
+    setAuthMessage("");
+    try {
+      const { error: oauthError } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo: window.location.origin + "/run" },
+      });
+      if (oauthError) throw oauthError;
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تعذّر بدء الدخول بواسطة Google.");
+      setAuthBusy(false);
+    }
+  }
+
   async function submitTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!session || !prompt.trim() || submitting) return;
@@ -207,6 +224,16 @@ function RunPage() {
               </button>
             </div>
 
+            <button
+              type="button"
+              onClick={signInWithGoogle}
+              disabled={authBusy}
+              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-border bg-background px-5 text-sm font-semibold hover:bg-muted disabled:opacity-50"
+            >
+              <span aria-hidden="true" className="font-bold text-base">G</span>
+              {authBusy ? "يرجى الانتظار…" : "المتابعة بواسطة Google"}
+            </button>
+            <p className="text-center text-xs text-muted-foreground">الدخول عبر Google يستعمل البريد والاسم والصورة الأساسية فقط، ولا يطلب صلاحية قراءة Gmail.</p>
             <form onSubmit={submitAuth} className="space-y-3">
               <h3 className="font-medium">{authMode === "signup" ? "إنشاء حساب جديد" : "الدخول بالحساب"}</h3>
               <label htmlFor="login-email" className="block text-sm">البريد الإلكتروني</label>
