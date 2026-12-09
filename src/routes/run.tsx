@@ -55,32 +55,19 @@ function RunPage() {
       if (active) setSession(nextSession);
     });
 
-    async function startGuestSession() {
+    async function restoreSession() {
       try {
         const { data, error: sessionError } = await supabase.auth.getSession();
         if (sessionError) throw sessionError;
-        if (data.session) {
-          if (active) setSession(data.session);
-          return;
-        }
-
-        const { data: guestData, error: guestError } = await supabase.auth.signInAnonymously();
-        if (guestError) {
-          if (/anonymous|disabled|not enabled|signups not allowed/i.test(guestError.message)) {
-            throw new Error("الدخول كضيف غير مفعّل في Supabase. استعمل الدخول بحساب موجود أو أنشئ حسابًا جديدًا من هنا.");
-          }
-          throw guestError;
-        }
-        if (!guestData.session) throw new Error("ما نجّمش ننشئ جلسة ضيف. عاود افتح الصفحة.");
-        if (active) setSession(guestData.session);
+        if (active) setSession(data.session);
       } catch (cause) {
-        if (active) setError(cause instanceof Error ? cause.message : "تعذّر فتح جلسة الضيف.");
+        if (active) setError(cause instanceof Error ? cause.message : "تعذّر التثبت من جلسة الدخول.");
       } finally {
         if (active) setCheckingSession(false);
       }
     }
 
-    void startGuestSession();
+    void restoreSession();
     return () => {
       active = false;
       listener.subscription.unsubscribe();
@@ -146,7 +133,7 @@ function RunPage() {
         <div className="mb-4">
           <h2 className="font-semibold">الدخول بواسطة Google</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            {checkingSession ? "جارٍ فتح جلسة ضيف آمنة…" : session ? "الجلسة جاهزة — تنجم تبدأ الخدمة." : "جلسة الضيف غير مفعّلة حاليًا. استعمل زر Google للدخول."}
+            {checkingSession ? "جارٍ التثبت من جلسة الدخول…" : session ? "الجلسة جاهزة — تنجم تبدأ الخدمة." : "ما فماش جلسة مفتوحة. ادخل بحساب Google للمتابعة."}
           </p>
         </div>
 
