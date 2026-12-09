@@ -46,9 +46,11 @@ function RunPage() {
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<WorkerResult | null>(null);
   const [error, setError] = useState("");
+  const [authMessage, setAuthMessage] = useState("");
+  const [authMode, setAuthMode] = useState<"login" | "signup">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [loggingIn, setLoggingIn] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -68,7 +70,7 @@ function RunPage() {
         const { data: guestData, error: guestError } = await supabase.auth.signInAnonymously();
         if (guestError) {
           if (/anonymous|disabled|not enabled|signups not allowed/i.test(guestError.message)) {
-            throw new Error("الدخول كضيف موش مفعّل بعد في إعدادات Supabase. يلزم تفعيل Anonymous Sign-Ins مرة واحدة، وبعدها تدخل ديريكت بلا إيميل ولا كلمة سر.");
+            throw new Error("الدخول كضيف غير مفعّل في Supabase. استعمل الدخول بحساب موجود أو أنشئ حسابًا جديدًا من هنا.");
           }
           throw guestError;
         }
@@ -88,25 +90,45 @@ function RunPage() {
     };
   }, []);
 
-  async function signInWithEmail(event: FormEvent<HTMLFormElement>) {
+  async function submitAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!email.trim() || !password || loggingIn) return;
-    setLoggingIn(true);
+    if (!email.trim() || !password || authBusy) return;
+    setAuthBusy(true);
     setError("");
+    setAuthMessage("");
+
     try {
-      const { data, error: loginError } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
-        password,
-      });
-      if (loginError) throw loginError;
-      if (!data.session) throw new Error("تم تسجيل الدخول لكن ما وصلتناش جلسة صالحة. عاود المحاولة.");
-      setSession(data.session);
+      if (authMode === "signup") {
+        const { data, error: signupError } = await supabase.auth.signUp({
+          email: email.trim(),
+          password,
+        });
+        if (signupError) throw signupError;
+
+        if (data.session) {
+          setSession(data.session);
+          setAuthMessage("تم إنشاء الحساب والدخول بنجاح.");
+        } else if (data.user) {
+          setAuthMessage("تم إرسال رسالة تأكيد إلى بريدك الإلكتروني. افتح الرسالة واضغط رابط التأكيد، ثم ارجع إلى صفحة التنفيذ.");
+        } else {
+          throw new Error("لم يرجع Supabase حسابًا جديدًا. عاود المحاولة.");
+        }
+      } else {
+        const { data, error: loginError } = await supabase.auth.signInWithPassword({
+          email: email.trim(),
+          password,
+        });
+        if (loginError) throw loginError;
+        if (!data.session) throw new Error("تم تسجيل الدخول لكن ما وصلتناش جلسة صالحة. عاود المحاولة.");
+        setSession(data.session);
+        setAuthMessage("تم تسجيل الدخول بنجاح.");
+      }
       setPassword("");
       setError("");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "تعذّر تسجيل الدخول بالبريد وكلمة السر.");
+      setError(cause instanceof Error ? cause.message : "تعذّرت عملية المصادقة.");
     } finally {
-      setLoggingIn(false);
+      setAuthBusy(false);
     }
   }
 
@@ -152,39 +174,73 @@ function RunPage() {
         <div className="mb-4">
           <h2 className="font-semibold">الدخول التجريبي</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            {checkingSession ? "جارٍ فتح جلسة ضيف آمنة…" : session ? "الجلسة جاهزة — تنجم تبدأ الخدمة." : "جلسة الضيف موش مفعّلة. تنجم تدخل بحسابك العادي."}
+            {checkingSession ? "جارٍ فتح جلسة ضيف آمنة…" : session ? "الجلسة جاهزة — تنجم تبدأ الخدمة." : "جلسة الضيف غير مفعّلة حاليًا. تنجم تدخل بحسابك أو تنشئ حسابًا جديدًا."}
           </p>
         </div>
 
         {!checkingSession && !session && (
-          <form onSubmit={signInWithEmail} className="mb-5 space-y-3 rounded-lg border border-border p-4">
-            <h3 className="font-medium">الدخول بالحساب العادي</h3>
-            <label htmlFor="login-email" className="block text-sm">البريد الإلكتروني</label>
-            <input
-              id="login-email"
-              type="email"
-              autoComplete="username"
-              required
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              className="w-full rounded-lg border border-input bg-background p-3 text-sm"
-              placeholder="name@example.com"
-            />
-            <label htmlFor="login-password" className="block text-sm">كلمة السر</label>
-            <input
-              id="login-password"
-              type="password"
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              className="w-full rounded-lg border border-input bg-background p-3 text-sm"
-            />
-            <button type="submit" disabled={!email.trim() || !password || loggingIn}
-              className="min-h-11 w-full rounded-lg border border-primary bg-primary px-5 text-sm font-semibold text-primary-foreground disabled:opacity-50">
-              {loggingIn ? "جارٍ تسجيل الدخول…" : "ادخل للحساب"}
-            </button>
-          </form>
+          <div className="mb-5 space-y-4 rounded-lg border border-border p-4">
+            <div className="grid grid-cols-2 gap-2" role="group" aria-label="نوع الدخول">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode("login");
+                  setError("");
+                  setAuthMessage("");
+                }}
+                aria-pressed={authMode === "login"}
+                className={authMode === "login" ? "min-h-11 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-foreground" : "min-h-11 rounded-lg border border-border px-3 text-sm"}
+              >
+                عندي حساب
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode("signup");
+                  setError("");
+                  setAuthMessage("");
+                }}
+                aria-pressed={authMode === "signup"}
+                className={authMode === "signup" ? "min-h-11 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-foreground" : "min-h-11 rounded-lg border border-border px-3 text-sm"}
+              >
+                إنشاء حساب
+              </button>
+            </div>
+
+            <form onSubmit={submitAuth} className="space-y-3">
+              <h3 className="font-medium">{authMode === "signup" ? "إنشاء حساب جديد" : "الدخول بالحساب"}</h3>
+              <label htmlFor="login-email" className="block text-sm">البريد الإلكتروني</label>
+              <input
+                id="login-email"
+                type="email"
+                autoComplete="email"
+                required
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                className="w-full rounded-lg border border-input bg-background p-3 text-sm"
+                placeholder="name@example.com"
+              />
+              <label htmlFor="login-password" className="block text-sm">كلمة السر</label>
+              <input
+                id="login-password"
+                type="password"
+                autoComplete={authMode === "signup" ? "new-password" : "current-password"}
+                minLength={authMode === "signup" ? 6 : undefined}
+                required
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                className="w-full rounded-lg border border-input bg-background p-3 text-sm"
+              />
+              <button
+                type="submit"
+                disabled={!email.trim() || !password || authBusy}
+                className="min-h-11 w-full rounded-lg border border-primary bg-primary px-5 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+              >
+                {authBusy ? "يرجى الانتظار…" : authMode === "signup" ? "إنشاء الحساب" : "ادخل للحساب"}
+              </button>
+            </form>
+            {authMessage && <p role="status" className="rounded-lg border border-success/30 bg-success/10 p-3 text-sm">{authMessage}</p>}
+          </div>
         )}
 
         {session && (
