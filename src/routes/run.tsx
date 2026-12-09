@@ -47,9 +47,6 @@ function RunPage() {
   const [result, setResult] = useState<WorkerResult | null>(null);
   const [error, setError] = useState("");
   const [authMessage, setAuthMessage] = useState("");
-  const [authMode, setAuthMode] = useState<"login" | "signup">("login");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
 
   useEffect(() => {
@@ -90,44 +87,19 @@ function RunPage() {
     };
   }, []);
 
-  async function submitAuth(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!email.trim() || !password || authBusy) return;
+  async function signInWithGoogle() {
+    if (authBusy) return;
     setAuthBusy(true);
     setError("");
     setAuthMessage("");
-
     try {
-      if (authMode === "signup") {
-        const { data, error: signupError } = await supabase.auth.signUp({
-          email: email.trim(),
-          password,
-        });
-        if (signupError) throw signupError;
-
-        if (data.session) {
-          setSession(data.session);
-          setAuthMessage("تم إنشاء الحساب والدخول بنجاح.");
-        } else if (data.user) {
-          setAuthMessage("تم إرسال رسالة تأكيد إلى بريدك الإلكتروني. افتح الرسالة واضغط رابط التأكيد، ثم ارجع إلى صفحة التنفيذ.");
-        } else {
-          throw new Error("لم يرجع Supabase حسابًا جديدًا. عاود المحاولة.");
-        }
-      } else {
-        const { data, error: loginError } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
-          password,
-        });
-        if (loginError) throw loginError;
-        if (!data.session) throw new Error("تم تسجيل الدخول لكن ما وصلتناش جلسة صالحة. عاود المحاولة.");
-        setSession(data.session);
-        setAuthMessage("تم تسجيل الدخول بنجاح.");
-      }
-      setPassword("");
-      setError("");
+      const { error: oauthError } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo: window.location.origin + "/run" },
+      });
+      if (oauthError) throw oauthError;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "تعذّرت عملية المصادقة.");
-    } finally {
+      setError(cause instanceof Error ? cause.message : "تعذّر بدء الدخول بواسطة Google.");
       setAuthBusy(false);
     }
   }
@@ -172,73 +144,24 @@ function RunPage() {
 
       <section className="rounded-xl border border-border bg-card p-5">
         <div className="mb-4">
-          <h2 className="font-semibold">الدخول التجريبي</h2>
+          <h2 className="font-semibold">الدخول بواسطة Google</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            {checkingSession ? "جارٍ فتح جلسة ضيف آمنة…" : session ? "الجلسة جاهزة — تنجم تبدأ الخدمة." : "جلسة الضيف غير مفعّلة حاليًا. تنجم تدخل بحسابك أو تنشئ حسابًا جديدًا."}
+            {checkingSession ? "جارٍ فتح جلسة ضيف آمنة…" : session ? "الجلسة جاهزة — تنجم تبدأ الخدمة." : "جلسة الضيف غير مفعّلة حاليًا. استعمل زر Google للدخول."}
           </p>
         </div>
 
         {!checkingSession && !session && (
           <div className="mb-5 space-y-4 rounded-lg border border-border p-4">
-            <div className="grid grid-cols-2 gap-2" role="group" aria-label="نوع الدخول">
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthMode("login");
-                  setError("");
-                  setAuthMessage("");
-                }}
-                aria-pressed={authMode === "login"}
-                className={authMode === "login" ? "min-h-11 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-foreground" : "min-h-11 rounded-lg border border-border px-3 text-sm"}
-              >
-                عندي حساب
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthMode("signup");
-                  setError("");
-                  setAuthMessage("");
-                }}
-                aria-pressed={authMode === "signup"}
-                className={authMode === "signup" ? "min-h-11 rounded-lg bg-primary px-3 text-sm font-semibold text-primary-foreground" : "min-h-11 rounded-lg border border-border px-3 text-sm"}
-              >
-                إنشاء حساب
-              </button>
-            </div>
-
-            <form onSubmit={submitAuth} className="space-y-3">
-              <h3 className="font-medium">{authMode === "signup" ? "إنشاء حساب جديد" : "الدخول بالحساب"}</h3>
-              <label htmlFor="login-email" className="block text-sm">البريد الإلكتروني</label>
-              <input
-                id="login-email"
-                type="email"
-                autoComplete="email"
-                required
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                className="w-full rounded-lg border border-input bg-background p-3 text-sm"
-                placeholder="name@example.com"
-              />
-              <label htmlFor="login-password" className="block text-sm">كلمة السر</label>
-              <input
-                id="login-password"
-                type="password"
-                autoComplete={authMode === "signup" ? "new-password" : "current-password"}
-                minLength={authMode === "signup" ? 6 : undefined}
-                required
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                className="w-full rounded-lg border border-input bg-background p-3 text-sm"
-              />
-              <button
-                type="submit"
-                disabled={!email.trim() || !password || authBusy}
-                className="min-h-11 w-full rounded-lg border border-primary bg-primary px-5 text-sm font-semibold text-primary-foreground disabled:opacity-50"
-              >
-                {authBusy ? "يرجى الانتظار…" : authMode === "signup" ? "إنشاء الحساب" : "ادخل للحساب"}
-              </button>
-            </form>
+            <button
+              type="button"
+              onClick={signInWithGoogle}
+              disabled={authBusy}
+              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-border bg-background px-5 text-sm font-semibold hover:bg-muted disabled:opacity-50"
+            >
+              <span aria-hidden="true" className="font-bold text-base">G</span>
+              {authBusy ? "يرجى الانتظار…" : "المتابعة بواسطة Google"}
+            </button>
+            <p className="text-center text-xs text-muted-foreground">الدخول عبر Google يستعمل البريد والاسم والصورة الأساسية فقط، ولا يطلب صلاحية قراءة Gmail.</p>
             {authMessage && <p role="status" className="rounded-lg border border-success/30 bg-success/10 p-3 text-sm">{authMessage}</p>}
           </div>
         )}
