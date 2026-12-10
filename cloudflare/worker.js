@@ -3,7 +3,7 @@ const DAILY_TASK_LIMIT=20,MAX_PROMPT_CHARS=3000,MAX_OUTPUT_TOKENS=768;
 const ALLOWED_ORIGINS=new Set(["https://orbit-forge-control.vercel.app","https://orbit-forge-control-qnfx267te-mohamedhedi2019partner-7493.vercel.app","https://orbit-forge-control-git-main-mohamedhedi2019partner-7493.vercel.app","https://id-preview--4cd48d14-ed04-4cac-adb0-92a19a3ad6f7.lovable.app"]);
 function json(data,status=200,origin=""){const headers={"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Vary":"Origin"};if(origin&&ALLOWED_ORIGINS.has(origin)){headers["Access-Control-Allow-Origin"]=origin;headers["Access-Control-Allow-Methods"]="POST, OPTIONS, GET";headers["Access-Control-Allow-Headers"]="Content-Type, Authorization";}return new Response(JSON.stringify(data),{status,headers});}
 export function extractText(value,depth=0){
- if(depth>10||value==null)return "";
+ if(depth>12||value==null)return "";
  if(typeof value==="string"){
   const t=value.trim();
   if((t.startsWith("{")&&t.endsWith("}"))||(t.startsWith("[")&&t.endsWith("]"))){try{return extractText(JSON.parse(t),depth+1);}catch{}}
@@ -11,8 +11,14 @@ export function extractText(value,depth=0){
  }
  if(Array.isArray(value))return value.map(v=>extractText(v,depth+1)).filter(t=>t.trim()).join("\n");
  if(typeof value==="object"){
-  const candidates=[value.response,value.generated_text,value.output_text,value.text,value.content,value.answer,value.result,value.choices?.[0]?.message?.content,value.choices?.[0]?.text,value.choices?.[0]?.message?.text,value.output?.[0]?.content];
+  const candidates=[
+   value.response,value.generated_text,value.output_text,value.text,value.content,value.answer,value.result,
+   value.choices?.[0]?.message?.content,value.choices?.[0]?.text,value.choices?.[0]?.message?.text,
+   value.output?.[0]?.content,value.output?.[0]?.text,value.message?.content,
+   value.result?.response,value.result?.text
+  ];
   for(const candidate of candidates){if(candidate==null)continue;const t=extractText(candidate,depth+1);if(t.trim())return t;}
+  if(Array.isArray(value.content))return extractText(value.content,depth+1);
  }
  return "";
 }
@@ -29,9 +35,8 @@ export function looksCorrupt(s){
  const lines=s.split("\n").filter(Boolean),counts=new Map();
  for(const line of lines){const k=line.toLowerCase().replace(/[0-9.:-]/g,"").trim();if(k.length>8)counts.set(k,(counts.get(k)||0)+1);}
  if([...counts.values()].some(n=>n>=3))return true;
- if((s.match(/SUCCESS CRITERIA/gi)||[]).length>1)return true;
  const chars=s.replace(/\s/g,"").length,unique=new Set(s.toLowerCase().replace(/\s/g,"")).size;
- if(chars>120&&unique/chars<0.12)return true;
+ if(chars>240&&unique/chars<0.07)return true;
  return false;
 }
 export default{async fetch(request,env){
@@ -62,7 +67,7 @@ export default{async fetch(request,env){
       {role:"system",content:"You are the "+name+" in a four-stage workflow. ROLE INSTRUCTION: "+instruction+" STRICT OUTPUT RULES: Answer only your assigned task. Never repeat SUCCESS CRITERIA, user instructions, previous stage labels, or another stage's text. No templates, duplicate lines, JSON, or decorative symbols. Use natural, readable Arabic when the user writes Arabic. Return complete content."},
       {role:"user",content:"USER TASK:\n"+taskPrompt+"\n\nCONTEXT FROM EARLIER STAGES (reference only; do not copy):\n"+(context||"None")}
      ],
-     max_completion_tokens:MAX_OUTPUT_TOKENS,
+     max_tokens:MAX_OUTPUT_TOKENS,
      temperature:attempt===0?0.2:0.35,
      top_p:0.85
     });
@@ -77,7 +82,7 @@ export default{async fetch(request,env){
 
  try{
   const planner=await runAgent("Planner","Give a plan in at most 3 short bullet points. Do not write generic success criteria.", "",20);
-  const specialist=await runAgent("Specialist","Do the task and provide the actual requested answer in complete sentences. Do not describe the plan or your role.",planner,3);
+  const specialist=await runAgent("Specialist","Do the task and provide the actual requested answer in complete sentences. Do not describe the plan or your role.",planner,12);
   const reviewer=await runAgent("Reviewer","Check the specialist answer. Return either 'مقبول' or at most 2 specific corrections. Do not restate the answer.", "Answer to review:\n"+specialist,2);
   let final;try{final=await runAgent("Coordinator","Produce the complete final answer for the user, once only. Use the Specialist answer and apply only necessary Reviewer corrections. Do not include stage names, plans, criteria, or repeated content.", "Specialist answer:\n"+specialist+"\nReviewer notes:\n"+reviewer,3);}catch{final=specialist;}
   await env.USAGE_KV.put(usageKey,String(globalUsed+1),{expirationTtl:172800});await env.USAGE_KV.put(userUsageKey,String(userUsed+1),{expirationTtl:172800});
