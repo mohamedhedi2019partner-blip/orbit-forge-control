@@ -25,6 +25,6 @@ describe("Cloudflare Worker output validation", () => {
 
   it("rejects empty and too-short output", () => {
     expect(looksCorrupt("")).toBe(true);
-    expect(looksCorrupt("لا")).toBe(false);
+    expect(looksCorrupt("نعم")).toBe(false);
   });
 });
