@@ -68,20 +68,30 @@ export function getWorkflowFailure(error,stage,aiDiagnostic){
 export function isReviewApproved(s){
  return /^\s*(?:ACCEPTED\b|مقبول(?:\s|$|[،.!؟:]))/i.test(String(s||""));
 }
-export function looksCorrupt(s){
- if(!s||s.trim().length<3)return true;
+export function getCorruptionReason(s){
+ if(!s||s.trim().length<3)return "empty_or_too_short";
  const normalized=s.toLowerCase().replace(/[\u200B-\u200D\uFEFF]/g,"").trim();
- if(/(?:user task:|role instruction:|strict output rules:|context from earlier stages:|success criteria:)/i.test(normalized))return true;
- if(/(?:^|\n)\s*(?:أنا\s+دور\s+(?:المخطط|المتخصص|المراجع|المنسق)|(?:planner|specialist|reviewer|coordinator)\s*[:：])/i.test(normalized))return true;
+ if(/(?:user task:|role instruction:|strict output rules:|context from earlier stages:|success criteria:)/i.test(normalized))return "instruction_echo";
+ if(/(?:^|\n)\s*(?:أنا\s+دور\s+(?:المخطط|المتخصص|المراجع|المنسق)|(?:planner|specialist|reviewer|coordinator)\s*[:：])/i.test(normalized))return "role_label_leak";
  const lines=normalized.split("\n").map(line=>line.replace(/^[-*•\d.)\s]+/,"").replace(/[.!؟?،,:;]+$/,"").trim()).filter(line=>line.length>12);
  const counts=new Map();
  for(const line of lines)counts.set(line,(counts.get(line)||0)+1);
  const repeated=[...counts.values()].reduce((sum,n)=>sum+Math.max(0,n-1),0);
- if(lines.length>=3&&repeated/lines.length>=0.6)return true;
+ if(lines.length>=3&&repeated/lines.length>=0.6)return "repeated_content";
  const chars=normalized.replace(/\s/g,"").length;
  const unique=new Set(normalized.replace(/\s/g,"")).size;
- if(chars>500&&unique/chars<0.025)return true;
- return false;
+ if(chars>500&&unique/chars<0.025)return "low_information_density";
+ return null;
+}
+export function looksCorrupt(s){return getCorruptionReason(s)!==null;}
+export function validateAgentOutput(result,minChars=12){
+ const extracted=extractText(result);
+ const text=cleanText(result);
+ const corruption=getCorruptionReason(text);
+ const reason=!text.trim()?"empty_output":text.length<minChars?"below_minimum_length":corruption;
+ const responseType=result===null?"null":Array.isArray(result)?"array":typeof result;
+ const responseKeys=result&&typeof result==="object"&&!Array.isArray(result)?Object.keys(result).slice(0,12):[];
+ return {valid:!reason,reason:reason||"valid",extractedLength:extracted.length,cleanedLength:text.length,responseType,responseKeys};
 }
 export class UsageCounter extends DurableObject {
  constructor(ctx,env){super(ctx,env);}
@@ -178,11 +188,17 @@ export default{async fetch(request,env,ctx){
      top_p:0.85
     });
     const text=cleanText(result);
-    if(text.length<minChars||looksCorrupt(text))throw new Error(name+" returned empty, repetitive, or malformed text.");
+    const validation=validateAgentOutput(result,minChars);
+    if(!validation.valid){
+     const reasonMessages={empty_output:"empty output",below_minimum_length:"output shorter than the required minimum",empty_or_too_short:"output too short",instruction_echo:"echoed internal instructions",role_label_leak:"included a workflow role label",repeated_content:"repeated content",low_information_density:"low-information repetitive content"};
+     const validationError=new Error(name+" returned "+(reasonMessages[validation.reason]||"invalid output")+".");
+     validationError.outputValidation=validation;
+     throw validationError;
+    }
     return text;
    }catch(error){
     lastError=error;
-    lastAiDiagnostic=getAiErrorDiagnostic(error,name,attempt+1);
+    lastAiDiagnostic={...getAiErrorDiagnostic(error,name,attempt+1),...(error?.outputValidation?{outputValidation:error.outputValidation}:{})};
    }
   }
   failureAiDiagnostic=lastAiDiagnostic;
