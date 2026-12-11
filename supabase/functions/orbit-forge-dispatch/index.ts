@@ -1,22 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
-const ALLOWED_ORIGINS = new Set([
-  "https://orbit-forge-control.vercel.app",
-"https://orbit-forge-control-hgewt50bo-mohamedhedi2019partner-7493.vercel.app",
-  "https://orbit-forge-control-qnfx267te-mohamedhedi2019partner-7493.vercel.app",
-  "https://orbit-forge-control-git-main-mohamedhedi2019partner-7493.vercel.app",
-  "https://id-preview--4cd48d14-ed04-4cac-adb0-92a19a3ad6f7.lovable.app",
-]);
-function corsHeadersFor(origin: string | null): Record<string, string> {
-  const headers: Record<string, string> = {
-    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-    "Access-Control-Allow-Methods": "POST, OPTIONS",
-    "Vary": "Origin",
-  };
-  if (origin && ALLOWED_ORIGINS.has(origin)) headers["Access-Control-Allow-Origin"] = origin;
-  return headers;
-}
+import { ALLOWED_ORIGINS, corsHeadersFor, reply, validatePrompt } from "../_shared/http.ts";
 
 const WORKER_URL = "https://orbit-forge-ai.mohamedhedi2019partner.workers.dev/run";
 
@@ -69,8 +54,8 @@ Deno.serve(async (req: Request) => {
     return reply(400, { error: "invalid_json" }, origin);
   }
 
-  const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
-  if (!prompt || prompt.length > 3000) {
+  const prompt = validatePrompt(body.prompt);
+  if (!prompt) {
     return reply(400, { error: "prompt_must_be_1_to_3000_characters" }, origin);
   }
 
