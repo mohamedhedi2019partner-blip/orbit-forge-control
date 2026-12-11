@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 // @ts-ignore Cloudflare Worker module is plain JavaScript.
-import { cleanText, extractText, getWorkflowFailure, isReviewApproved, looksCorrupt, parseUsageCounter, UsageCounter } from "../../cloudflare/worker.js";
+import { cleanText, extractText, getAiErrorDiagnostic, getWorkflowFailure, isReviewApproved, looksCorrupt, parseUsageCounter, UsageCounter } from "../../cloudflare/worker.js";
 
 describe("Cloudflare Worker output validation", () => {
   it("extracts the documented response field", () => {
@@ -41,6 +41,34 @@ describe("Cloudflare Worker output validation", () => {
       detail: "Reviewer rejected the answer",
     });
     expect(getWorkflowFailure("x".repeat(300), "Specialist").detail).toHaveLength(240);
+  });
+
+  it("captures safe AI provider diagnostics without stack traces or credentials", () => {
+    expect(getAiErrorDiagnostic({
+      name: "Error",
+      message: "Request failed with status 503 using api_key=secret-value",
+      status: 503,
+      code: "overloaded",
+      requestId: "req-123",
+      stack: "private stack",
+    }, "Specialist", 2)).toEqual({
+      agent: "Specialist",
+      attempt: 2,
+      errorName: "Error",
+      message: "Request failed with status 503 using [redacted]",
+      status: 503,
+      code: "overloaded",
+      requestId: "req-123",
+    });
+  });
+
+  it("adds AI diagnostics to the workflow failure only when available", () => {
+    const diagnostic = getAiErrorDiagnostic({ message: "upstream timeout" }, "Planner", 1);
+    expect(getWorkflowFailure(new Error("Planner failed"), "Planner", diagnostic)).toMatchObject({
+      failureStage: "Planner",
+      detail: "Planner failed",
+      aiDiagnostic: { agent: "Planner", attempt: 1, message: "upstream timeout" },
+    });
   });
 
   it("accepts only an explicit reviewer approval", () => {
