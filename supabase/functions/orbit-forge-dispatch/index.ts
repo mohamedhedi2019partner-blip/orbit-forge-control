@@ -9,7 +9,7 @@ function safeAiDiagnostic(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const source = value as Record<string, unknown>;
   const safeString = (input: unknown, max: number) =>
-    typeof input === "string" ? input.replace(/[\\r\\n\\t]+/g, " ").slice(0, max) : undefined;
+    typeof input === "string" ? input.replace(/[\r\n\t]+/g, " ").replace(/(?:Bearer\s+)[A-Za-z0-9._~+\/-]+=*/gi, "Bearer [redacted]").replace(/(?:api[_-]?key|token|secret|authorization)\s*[:=]\s*[^\s,;]+/gi, "[redacted]").replace(/https?:\/\/[^\s]+/g, "[url]").slice(0, max) : undefined;
   const diagnostic: Record<string, unknown> = {};
   const agent = safeString(source.agent, 32);
   const errorName = safeString(source.errorName, 40);
