@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 // @ts-ignore Cloudflare Worker module is plain JavaScript.
-import { cleanText, extractText, looksCorrupt } from "../../cloudflare/worker.js";
+import { cleanText, extractText, isUsableAgentOutput, looksCorrupt } from "../../cloudflare/worker.js";
 
 describe("Cloudflare Worker output validation", () => {
   it("extracts the documented response field", () => {
@@ -27,4 +27,12 @@ describe("Cloudflare Worker output validation", () => {
     expect(looksCorrupt("")).toBe(true);
     expect(looksCorrupt("نعم")).toBe(false);
   });
+  it("accepts a concise but valid Arabic specialist answer", () => {
+    expect(isUsableAgentOutput("نعم", 3)).toBe(true);
+  });
+
+  it("rejects an empty specialist answer", () => {
+    expect(isUsableAgentOutput("   ", 3)).toBe(false);
+  });
+
 });
