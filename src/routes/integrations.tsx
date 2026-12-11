@@ -21,9 +21,9 @@ function IntegrationsPage() {
   const groups = Object.keys(groupLabels) as IntegrationGroup[];
   return (
     <>
-      <PageHeader title="التكاملات" fr="Intégrations">مجمّعة حسب الدور. Cloudflare Workers AI مهيّأ واختُبر النموذج مباشرة. يلزم اختبار أول تشغيل من داخل صفحة Hub لتأكيد المسار كاملًا؛ بقية الخدمات تحتاج ربطًا مستقلًا.</PageHeader>
+      <PageHeader title="التكاملات" fr="Intégrations">مجمّعة حسب الدور. الحالة تفرّق بين خدمة مفعّلة داخل التطبيق، وحساب متصل بـ ChatGPT فقط، وخدمة لم تُربط بعد.</PageHeader>
       <Notice>
-        التكاملات الخارجية لا تُعتبر متصلة حتى ينجح اختبارها من داخل التطبيق. محرك الذكاء الاصطناعي الحالي موجود في صفحة التنفيذ، ولا يستعمل مفاتيح Gemini أو Manus.
+        مهم: اتصال حسابك بـ ChatGPT أو نشر الموقع على مزوّد لا يعني أن ذلك المزوّد مربوط كواجهة API داخل Orbit Forge. الحالة الخضراء تعني أن الوظيفة اختُبرت داخل التطبيق، والزرقاء تعني إعداداً فعلياً لم يكتمل اختباره. لا يوجد ربط فعلي لـ Claude أو Manus.
       </Notice>
       <div className="space-y-8">
         {groups.map((g) => (
