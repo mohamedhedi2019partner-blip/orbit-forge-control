@@ -37,9 +37,33 @@ export function parseUsageCounter(raw) {
  const value = Number(raw);
  return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
-export function getWorkflowFailure(error,stage){
- const detail=String(error?.message||error||"unknown").slice(0,240);
- return {failureStage:stage,detail};
+function safeDiagnosticValue(value,max=120){
+ if(value===undefined||value===null)return undefined;
+ return String(value).replace(/(?:Bearer\s+)[A-Za-z0-9._~+\/-]+=*/gi,"Bearer [redacted]")
+  .replace(/(?:api[_-]?key|token|secret|authorization)\s*[:=]\s*[^\s,;]+/gi,"[redacted]")
+  .replace(/https?:\/\/[^\s]+/g,"[url]")
+  .replace(/[\r\n\t]+/g," ").trim().slice(0,max);
+}
+export function getAiErrorDiagnostic(error,agent,attempt){
+ const source=error&&typeof error==="object"?error:{};
+ const response=source.response&&typeof source.response==="object"?source.response:{};
+ const status=source.status??source.statusCode??response.status;
+ const code=source.code??source.error?.code??source.data?.code;
+ const requestId=source.requestId??source.request_id??source.cfRequestId??response.headers?.get?.("cf-ray")??response.headers?.get?.("x-request-id");
+ const message=safeDiagnosticValue(source.message??source.error?.message??error,180)||"Unknown AI provider error";
+ return {
+  agent:String(agent||"unknown").slice(0,32),
+  attempt:Number(attempt)||1,
+  errorName:safeDiagnosticValue(source.name||"Error",40),
+  message,
+  ...(Number.isFinite(Number(status))?{status:Number(status)}:{}),
+  ...(code!==undefined?{code:safeDiagnosticValue(code,60)}:{}),
+  ...(requestId!==undefined?{requestId:safeDiagnosticValue(requestId,80)}:{})
+ };
+}
+export function getWorkflowFailure(error,stage,aiDiagnostic){
+ const detail=safeDiagnosticValue(error?.message||error||"unknown",240);
+ return {failureStage:stage,detail,...(aiDiagnostic?{aiDiagnostic}:{})};
 }
 export function isReviewApproved(s){
  return /^\s*(?:ACCEPTED\b|مقبول(?:\s|$|[،.!؟:]))/i.test(String(s||""));
@@ -136,6 +160,7 @@ export default{async fetch(request,env,ctx){
   try{const id=ctx.exports.UsageCounter.idFromName("orbit-forge-daily-limits");await ctx.exports.UsageCounter.get(id).fetch("https://usage-counter/"+operation,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({operation,day,userId:user.id,token:reservation})});}catch(error){console.error("Usage reservation finalization failed",String(error?.message||error).slice(0,100));}
  };
  let retryCount=0;
+ let lastAiDiagnostic=null;
  const runAgent=async(name,instruction,context,minChars=12)=>{
   let lastError;
   for(let attempt=0;attempt<2;attempt++){
@@ -154,7 +179,10 @@ export default{async fetch(request,env,ctx){
     const text=cleanText(result);
     if(text.length<minChars||looksCorrupt(text))throw new Error(name+" returned empty, repetitive, or malformed text.");
     return text;
-   }catch(error){lastError=error;}
+   }catch(error){
+    lastError=error;
+    lastAiDiagnostic=getAiErrorDiagnostic(error,name,attempt+1);
+   }
   }
   throw new Error(name+" failed after one retry: "+String(lastError?.message||lastError||"invalid model output").slice(0,180));
  };
@@ -171,5 +199,5 @@ export default{async fetch(request,env,ctx){
   const final=await runAgent("Coordinator","Produce the complete final answer for the user, once only. Use the Specialist answer and apply only necessary Reviewer corrections. Do not include stage names, plans, criteria, or repeated content.", "Original user task:\n"+prompt+"\n\nSpecialist answer:\n"+specialist+"\nReviewer verdict:\n"+reviewer,3);
   await finalizeReservation("commit");
   return json({success:true,engine:"Cloudflare Workers AI",model:MODEL,taskId:crypto.randomUUID(),agents:[{name:"Planner",result:planner},{name:"Specialist",result:specialist},{name:"Reviewer",result:reviewer},{name:"Coordinator",result:final}],final,usage:{agentCalls:4,maxOutputTokensPerAgent:MAX_OUTPUT_TOKENS,dailyTaskLimit:DAILY_TASK_LIMIT,dailyTasksUsed:reservedUsage,freeAllocationGuard:"No Gemini, Manus, or paid external provider calls.",retryAttempts:retryCount}},200,origin);
- }catch(error){await finalizeReservation("release");const incidentId=crypto.randomUUID();const failure=getWorkflowFailure(error,failureStage);console.error("AI workflow failed",{incidentId,...failure});return json({success:false,error:"The AI task could not be completed.",incidentId,...failure,usage:{dailyTaskLimit:DAILY_TASK_LIMIT,dailyTasksUsed:0,retryAttempts:retryCount}},502,origin);}
+ }catch(error){await finalizeReservation("release");const incidentId=crypto.randomUUID();const failure=getWorkflowFailure(error,failureStage,lastAiDiagnostic);console.error("AI workflow failed",{incidentId,...failure});return json({success:false,error:"The AI task could not be completed.",incidentId,...failure,usage:{dailyTaskLimit:DAILY_TASK_LIMIT,dailyTasksUsed:0,retryAttempts:retryCount}},502,origin);}
 }};
