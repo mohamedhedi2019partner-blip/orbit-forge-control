@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 // @ts-ignore Cloudflare Worker module is plain JavaScript.
-import { cleanText, extractText, getAiErrorDiagnostic, getWorkflowFailure, isReviewApproved, looksCorrupt, parseUsageCounter, UsageCounter, validateAgentOutput } from "../../cloudflare/worker.js";
+import { cleanText, extractText, getAiErrorDiagnostic, getWorkflowFailure, isReviewApproved, looksCorrupt, parseUsageCounter, UsageCounter, validateAgentOutput, buildAgentRunOptions, inspectResponseShape } from "../../cloudflare/worker.js";
 
 describe("Cloudflare Worker output validation", () => {
   it("extracts the documented response field", () => {
@@ -86,6 +86,26 @@ describe("Cloudflare Worker output validation", () => {
     expect(isReviewApproved("الإجابة غير مكتملة وتنتهي في منتصف الجملة.")).toBe(false);
     expect(isReviewApproved("REJECTED: incomplete")).toBe(false);
     expect(isReviewApproved("")).toBe(false);
+  });
+
+  it("disables GLM thinking and uses the current completion token limit", () => {
+    const options = buildAgentRunOptions([{ role: "user", content: "اختبار" }], 0.35);
+    expect(options).toMatchObject({
+      messages: [{ role: "user", content: "اختبار" }],
+      max_completion_tokens: 1024,
+      temperature: 0.35,
+      top_p: 0.85,
+      chat_template_kwargs: { enable_thinking: false },
+    });
+    expect(options).not.toHaveProperty("max_tokens");
+  });
+
+  it("records only the length of hidden reasoning, never its text", () => {
+    const shape = inspectResponseShape({
+      choices: [{ finish_reason: "length", message: { content: null, reasoning: "private reasoning text" } }],
+    });
+    expect(shape.reasoningLength).toBe(22);
+    expect(JSON.stringify(shape)).not.toContain("private reasoning text");
   });
 
   it("accepts a concise non-empty Arabic Specialist answer", () => {
