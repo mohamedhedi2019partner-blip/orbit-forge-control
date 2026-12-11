@@ -18,6 +18,42 @@ export interface AgentAssignment {
   model: string | null;
 }
 
+export interface AgentTaskRecord {
+  id: string;
+  runId: string;
+  parentTaskId: string | null;
+  role: AgentRole;
+  provider: AgentProvider;
+  model: string | null;
+  status: AgentTaskStatus;
+  attempt: number;
+  input: string;
+  output: string | null;
+  errorCode: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  completedAt: string | null;
+}
+
+export interface AgentExecutionRequest {
+  taskId: string;
+  role: AgentRole;
+  prompt: string;
+  context: string | null;
+  model: string | null;
+}
+
+export interface AgentExecutionResult {
+  output: string;
+  requestId?: string;
+}
+
+export interface AgentProviderAdapter {
+  readonly provider: AgentProvider;
+  isConfigured(): boolean;
+  execute(request: AgentExecutionRequest): Promise<AgentExecutionResult>;
+}
+
 export interface ProviderAvailability {
   id: AgentProvider;
   enabled: boolean;
@@ -86,6 +122,15 @@ export function transitionTask(
  * fallback to a paid provider and no silent substitution of one provider
  * for another.
  */
+export function assertProviderApproval(
+  provider: AgentProvider,
+  explicitlyApproved: boolean,
+): void {
+  if (PROVIDER_AVAILABILITY[provider].requiresExplicitApproval && !explicitlyApproved) {
+    throw new Error(`Explicit approval is required for provider: ${provider}`);
+  }
+}
+
 export function getRunnableProvider(provider: AgentProvider): ProviderAvailability {
   const availability = PROVIDER_AVAILABILITY[provider];
   if (!availability.enabled || !availability.configured) {
