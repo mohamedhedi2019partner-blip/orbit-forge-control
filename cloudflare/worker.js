@@ -198,11 +198,11 @@ export default{async fetch(request,env,ctx){
   const specialist=await runAgent("Specialist","Do the task and provide the actual requested answer in complete sentences. Do not describe the plan or your role.",planner,12);
   completedAgents.push({name:"Specialist",result:specialist});
   failureStage="Reviewer";
-  const reviewer=await runAgent("Reviewer","Review the Specialist answer against the original task. Return exactly one word: ACCEPTED if it fully answers the task, otherwise REJECTED. Do not add any explanation, heading, role description, or punctuation.", "Original user task:\\n"+prompt+"\\n\\nAnswer to review:\\n"+specialist,2);
+  const reviewer=await runAgent("Reviewer","Review the Specialist answer against the original task. Return exactly one word: ACCEPTED if it fully answers the task, otherwise REJECTED. Do not add any explanation, heading, role description, or punctuation.", "Original user task:\n"+prompt+"\n\nAnswer to review:\n"+specialist,2);
   if(!isReviewApproved(reviewer))throw new Error("Reviewer rejected the Specialist answer: "+reviewer.slice(0,180));
   completedAgents.push({name:"Reviewer",result:reviewer});
   failureStage="Coordinator";
-  const final=await runAgent("Coordinator","Produce the complete final answer for the user, once only. Use the Specialist answer and apply only necessary Reviewer corrections. Do not include stage names, plans, criteria, or repeated content.", "Original user task:\\n"+prompt+"\\n\\nSpecialist answer:\\n"+specialist+"\\nReviewer verdict:\\n"+reviewer,3);
+  const final=await runAgent("Coordinator","Produce the complete final answer for the user, once only. Use the Specialist answer and apply only necessary Reviewer corrections. Do not include stage names, plans, criteria, or repeated content.", "Original user task:\n"+prompt+"\n\nSpecialist answer:\n"+specialist+"\nReviewer verdict:\n"+reviewer,3);
   completedAgents.push({name:"Coordinator",result:final});
   await finalizeReservation("commit");
   return json({success:true,engine:"Cloudflare Workers AI",model:MODEL,taskId:crypto.randomUUID(),agents:completedAgents,final,usage:{agentCalls:4,maxOutputTokensPerAgent:MAX_OUTPUT_TOKENS,dailyTaskLimit:DAILY_TASK_LIMIT,dailyTasksUsed:reservedUsage,freeAllocationGuard:"No Gemini, Manus, or paid external provider calls.",retryAttempts:retryCount}},200,origin);
