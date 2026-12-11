@@ -6,6 +6,8 @@ export interface Integration {
   name: string;
   group: IntegrationGroup;
   role: string;
+  /** What is actually connected, and where. This is not an in-app API health claim. */
+  connectionNote: string;
   setup: string[];
   /** Server-side secret names that a future integration would need. Never values. */
   secretNames: string[];
@@ -29,27 +31,24 @@ export const statusLabels: Record<IntegrationStatus, { ar: string; en: string }>
 };
 
 export const integrations: Integration[] = [
-  { id: "figma", name: "Figma", group: "design", role: "ملفات التصميم والنماذج", setup: ["إنشاء OAuth app في Figma Developers", "تخزين FIGMA_CLIENT_SECRET كسرّ على الخادم", "إضافة مسار OAuth callback واختباره"], secretNames: ["FIGMA_CLIENT_ID", "FIGMA_CLIENT_SECRET"], docsUrl: "https://www.figma.com/developers/api" },
-  { id: "canva", name: "Canva", group: "design", role: "المواد التسويقية والرسومات", setup: ["التسجيل في Canva Connect API", "إعداد OAuth مع PKCE على الخادم", "اختبار قراءة التصاميم"], secretNames: ["CANVA_CLIENT_ID", "CANVA_CLIENT_SECRET"], docsUrl: "https://www.canva.dev/docs/connect/" },
-  { id: "lovable", name: "Lovable", group: "build", role: "بناء الواجهات والتطبيق", setup: ["هذا التطبيق مبني على Lovable، لكن لا يوجد API مربوط بعد", "تحديد ما يجب عرضه (مشاريع، حالة النشر)", "ربطه عبر API رسمي عند توفره"], secretNames: [], docsUrl: "https://docs.lovable.dev" },
-  { id: "replit", name: "Replit", group: "build", role: "بيئة تجريب وتشغيل الكود", setup: ["التحقق من توفر API مناسب", "تخزين الرمز كسرّ على الخادم", "اختبار قراءة المشاريع"], secretNames: ["REPLIT_TOKEN"], docsUrl: "https://docs.replit.com" },
-  { id: "github", name: "GitHub", group: "build", role: "المستودعات والمراجعة (PR)", setup: ["إنشاء GitHub App بصلاحيات قراءة فقط", "تخزين المفتاح الخاص كسرّ على الخادم", "اختبار قراءة المستودعات والـ PRs"], secretNames: ["GITHUB_APP_ID", "GITHUB_PRIVATE_KEY"], docsUrl: "https://docs.github.com/en/apps" },
-  { id: "supabase", name: "Supabase", group: "data", role: "قاعدة البيانات والمصادقة", setup: ["اختيار: Lovable Cloud أو مشروع Supabase خارجي", "تخزين المفاتيح الخاصة على الخادم فقط", "اختبار استعلام صحّي"], secretNames: ["SUPABASE_URL", "SUPABASE_SERVICE_KEY"], docsUrl: "https://supabase.com/docs" },
-  { id: "cloudflare", name: "Cloudflare", group: "hosting", role: "DNS والحماية والـ Workers", setup: ["إنشاء API Token بصلاحيات قراءة محددة", "تخزينه كسرّ على الخادم", "اختبار قراءة المناطق (zones)"], secretNames: ["CLOUDFLARE_API_TOKEN"], docsUrl: "https://developers.cloudflare.com/api/" },
-  { id: "vercel", name: "Vercel", group: "hosting", role: "نشر الواجهات الأمامية", setup: ["إنشاء Access Token بنطاق فريق محدد", "تخزينه كسرّ على الخادم", "اختبار قراءة عمليات النشر"], secretNames: ["VERCEL_TOKEN"], docsUrl: "https://vercel.com/docs/rest-api" },
-  { id: "railway", name: "Railway", group: "hosting", role: "الخدمات الخلفية والقواعد", setup: ["إنشاء API Token", "تخزينه كسرّ على الخادم", "اختبار استعلام GraphQL للمشاريع"], secretNames: ["RAILWAY_TOKEN"], docsUrl: "https://docs.railway.com/reference/public-api" },
-  { id: "posthog", name: "PostHog", group: "analytics", role: "تحليلات المنتج والمراقبة", setup: ["إنشاء Personal API Key بصلاحيات قراءة", "تخزينه كسرّ على الخادم", "اختبار قراءة الأحداث"], secretNames: ["POSTHOG_API_KEY", "POSTHOG_HOST"], docsUrl: "https://posthog.com/docs/api" },
-  { id: "cloudflare-ai", name: "Cloudflare Workers AI", group: "research", role: "محرك نموذج GLM-4.7 Flash بأربعة أدوار متعاونة", setup: ["تم نشر Worker orbit-forge-ai وربطه بقاعدة Supabase", "نجح اختبار مباشر للنموذج GLM-4.7 Flash", "باقي اختبار التشغيل من داخل صفحة Hub بعد تسجيل الدخول"], secretNames: [], docsUrl: "https://developers.cloudflare.com/workers-ai/platform/pricing/" },
-  { id: "firecrawl", name: "Firecrawl", group: "research", role: "جمع محتوى الويب للبحث", setup: ["الحصول على API Key (قد يستهلك رصيدًا مدفوعًا)", "تخزينه كسرّ على الخادم", "اختبار طلب واحد صغير"], secretNames: ["FIRECRAWL_API_KEY"], docsUrl: "https://docs.firecrawl.dev" },
-  { id: "tinyfish", name: "TinyFish", group: "research", role: "أتمتة مهام الويب", setup: ["مراجعة شروط الاستخدام والتسعير", "تخزين المفتاح كسرّ على الخادم", "اختبار مهمة تجريبية"], secretNames: ["TINYFISH_API_KEY"], docsUrl: "https://www.tinyfish.ai" },
+  { id: "figma", name: "Figma", group: "design", role: "ملفات التصميم والنماذج", connectionNote: "حساب Figma متصل بـ ChatGPT؛ لم نربطه بعد داخل Orbit Forge.", setup: ["إنشاء OAuth app في Figma Developers", "تخزين FIGMA_CLIENT_SECRET كسرّ على الخادم", "إضافة مسار OAuth callback واختباره"], secretNames: ["FIGMA_CLIENT_ID", "FIGMA_CLIENT_SECRET"], docsUrl: "https://www.figma.com/developers/api" },
+  { id: "canva", name: "Canva", group: "design", role: "المواد التسويقية والرسومات", connectionNote: "لا يوجد ربط Canva داخل Orbit Forge حتى الآن.", setup: ["التسجيل في Canva Connect API", "إعداد OAuth مع PKCE على الخادم", "اختبار قراءة التصاميم"], secretNames: ["CANVA_CLIENT_ID", "CANVA_CLIENT_SECRET"], docsUrl: "https://www.canva.dev/docs/connect/" },
+  { id: "lovable", name: "Lovable", group: "build", role: "بناء الواجهات والتطبيق", connectionNote: "المشروع منشور عبر Lovable؛ لا يوجد API أو Connector خاص بـ Lovable داخل التطبيق.", setup: ["هذا التطبيق مبني على Lovable، لكن لا يوجد API مربوط بعد", "تحديد ما يجب عرضه (مشاريع، حالة النشر)", "ربطه عبر API رسمي عند توفره"], secretNames: [], docsUrl: "https://docs.lovable.dev" },
+  { id: "replit", name: "Replit", group: "build", role: "بيئة تجريب وتشغيل الكود", connectionNote: "لا يوجد ربط Replit داخل Orbit Forge.", setup: ["التحقق من توفر API مناسب", "تخزين الرمز كسرّ على الخادم", "اختبار قراءة المشاريع"], secretNames: ["REPLIT_TOKEN"], docsUrl: "https://docs.replit.com" },
+  { id: "github", name: "GitHub", group: "build", role: "المستودعات والمراجعة (PR)", connectionNote: "مستودع GitHub مربوط بأدوات ChatGPT ويُستخدم لتطوير المشروع؛ لا يوجد GitHub App مستقل داخل التطبيق.", setup: ["إنشاء GitHub App بصلاحيات قراءة فقط", "تخزين المفتاح الخاص كسرّ على الخادم", "اختبار قراءة المستودعات والـ PRs"], secretNames: ["GITHUB_APP_ID", "GITHUB_PRIVATE_KEY"], docsUrl: "https://docs.github.com/en/apps" },
+  { id: "supabase", name: "Supabase", group: "data", role: "قاعدة البيانات والمصادقة", connectionNote: "Supabase مربوط فعلياً بقاعدة البيانات وتسجيل الدخول وEdge Function.", setup: ["اختيار: Lovable Cloud أو مشروع Supabase خارجي", "تخزين المفاتيح الخاصة على الخادم فقط", "اختبار استعلام صحّي"], secretNames: ["SUPABASE_URL", "SUPABASE_SERVICE_KEY"], docsUrl: "https://supabase.com/docs" },
+  { id: "cloudflare", name: "Cloudflare", group: "hosting", role: "DNS والحماية والـ Workers", connectionNote: "Worker الخاص بالمشروع منشور ويشغّل محرك Workers AI؛ إدارة Cloudflare API ليست تكاملاً مستقلاً داخل الواجهة.", setup: ["إنشاء API Token بصلاحيات قراءة محددة", "تخزينه كسرّ على الخادم", "اختبار قراءة المناطق (zones)"], secretNames: ["CLOUDFLARE_API_TOKEN"], docsUrl: "https://developers.cloudflare.com/api/" },
+  { id: "vercel", name: "Vercel", group: "hosting", role: "نشر الواجهات الأمامية", connectionNote: "الموقع منشور على Vercel عبر المستودع؛ لا يوجد تكامل Vercel API داخل واجهة التطبيق.", setup: ["إنشاء Access Token بنطاق فريق محدد", "تخزينه كسرّ على الخادم", "اختبار قراءة عمليات النشر"], secretNames: ["VERCEL_TOKEN"], docsUrl: "https://vercel.com/docs/rest-api" },
+  { id: "railway", name: "Railway", group: "hosting", role: "الخدمات الخلفية والقواعد", connectionNote: "حساب Railway متصل بأدوات ChatGPT؛ لم نعثر على مشروع Railway مرتبط بهذا التطبيق.", setup: ["إنشاء API Token", "تخزينه كسرّ على الخادم", "اختبار استعلام GraphQL للمشاريع"], secretNames: ["RAILWAY_TOKEN"], docsUrl: "https://docs.railway.com/reference/public-api" },
+  { id: "posthog", name: "PostHog", group: "analytics", role: "تحليلات المنتج والمراقبة", connectionNote: "لا يوجد ربط PostHog مؤكد داخل Orbit Forge.", setup: ["إنشاء Personal API Key بصلاحيات قراءة", "تخزينه كسرّ على الخادم", "اختبار قراءة الأحداث"], secretNames: ["POSTHOG_API_KEY", "POSTHOG_HOST"], docsUrl: "https://posthog.com/docs/api" },
+  { id: "cloudflare-ai", name: "Cloudflare Workers AI", group: "research", role: "محرك نموذج GLM-4.7 Flash بأربعة أدوار متعاونة", connectionNote: "مربوط ومختبَر من داخل صفحة التنفيذ؛ الأدوار الأربعة تستخدم النموذج نفسه.", setup: ["تم نشر Worker orbit-forge-ai وربطه بقاعدة Supabase", "نجح اختبار مباشر للنموذج GLM-4.7 Flash", "باقي اختبار التشغيل من داخل صفحة Hub بعد تسجيل الدخول"], secretNames: [], docsUrl: "https://developers.cloudflare.com/workers-ai/platform/pricing/" },
+  { id: "firecrawl", name: "Firecrawl", group: "research", role: "جمع محتوى الويب للبحث", connectionNote: "غير مربوط؛ لا توجد طلبات أو مفاتيح Firecrawl داخل التطبيق.", setup: ["الحصول على API Key (قد يستهلك رصيدًا مدفوعًا)", "تخزينه كسرّ على الخادم", "اختبار طلب واحد صغير"], secretNames: ["FIRECRAWL_API_KEY"], docsUrl: "https://docs.firecrawl.dev" },
+  { id: "tinyfish", name: "TinyFish", group: "research", role: "أتمتة مهام الويب", connectionNote: "غير مربوط؛ لن نشغّل مهام TinyFish المدفوعة.", setup: ["مراجعة شروط الاستخدام والتسعير", "تخزين المفتاح كسرّ على الخادم", "اختبار مهمة تجريبية"], secretNames: ["TINYFISH_API_KEY"], docsUrl: "https://www.tinyfish.ai" },
 ];
 
-/**
- * No integration is tested inside this app yet, so every status is "not_verified".
- * A status may only change when a server-side health check for that provider passes.
- */
-export const verifiedIntegrationIds: ReadonlySet<string> = new Set();
-export const configuredIntegrationIds: ReadonlySet<string> = new Set(["cloudflare-ai"]);
+/** Status reflects verified in-app functionality, not merely a connected ChatGPT account or deployment credential. */
+export const verifiedIntegrationIds: ReadonlySet<string> = new Set(["cloudflare-ai"]);
+export const configuredIntegrationIds: ReadonlySet<string> = new Set(["supabase"]);
 
 export function getStatus(id: string): IntegrationStatus {
   if (verifiedIntegrationIds.has(id)) return "verified";
