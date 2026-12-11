@@ -50,7 +50,7 @@ export class UsageCounter {
  async fetch(request){
   let body;try{body=await request.json();}catch{return new Response(JSON.stringify({error:"invalid_request"}),{status:400});}
   const {operation,day,userId,token,globalLimit=20,userLimit=10}=body||{};
-  if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(day||"")||typeof userId!=="string"||!userId||userId.length>128)return new Response(JSON.stringify({error:"invalid_request"}),{status:400});
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(day||"")||typeof userId!=="string"||!userId||userId.length>128)return new Response(JSON.stringify({error:"invalid_request"}),{status:400});
   const globalKey="global:"+day,userKey="user:"+day+":"+userId;
   try{
    const result=await this.state.storage.transaction(async tx=>{
