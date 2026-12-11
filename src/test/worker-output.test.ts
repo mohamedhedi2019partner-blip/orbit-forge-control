@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 // @ts-ignore Cloudflare Worker module is plain JavaScript.
-import { cleanText, extractText, looksCorrupt, parseUsageCounter, UsageCounter } from "../../cloudflare/worker.js";
+import { cleanText, extractText, isReviewApproved, looksCorrupt, parseUsageCounter, UsageCounter } from "../../cloudflare/worker.js";
 
 describe("Cloudflare Worker output validation", () => {
   it("extracts the documented response field", () => {
@@ -29,6 +29,18 @@ describe("Cloudflare Worker output validation", () => {
 
   it("rejects output that echoes internal task instructions", () => {
     expect(looksCorrupt("USER TASK: اكتب الإجابة\nهذه هي الإجابة المطلوبة.")).toBe(true);
+  });
+  it("rejects answers that copy another stage's role description", () => {
+    expect(looksCorrupt("أنا دور المخطط. لقد قسمت المهمة إلى خطوات.")).toBe(true);
+    expect(looksCorrupt("Planner: plan the task")).toBe(true);
+  });
+
+  it("accepts only an explicit reviewer approval", () => {
+    expect(isReviewApproved("ACCEPTED: complete answer")).toBe(true);
+    expect(isReviewApproved("مقبول، الإجابة مكتملة")).toBe(true);
+    expect(isReviewApproved("الإجابة غير مكتملة وتنتهي في منتصف الجملة.")).toBe(false);
+    expect(isReviewApproved("REJECTED: incomplete")).toBe(false);
+    expect(isReviewApproved("")).toBe(false);
   });
 
   it("rejects empty and too-short output", () => {
