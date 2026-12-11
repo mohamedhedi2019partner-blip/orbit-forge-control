@@ -40,7 +40,8 @@
 - `agent_task_events` references its task and user.
 - RLS policies permit authenticated users to read only rows whose `user_id = auth.uid()`.
 - Browser users cannot insert, update, or delete ledger rows. The server-side `service_role` is the only writer.
-- The Edge Function uses the service-role key only server-side for ledger writes. If unavailable, it does not fail the AI workflow; the response reports `task_ledger_saved: false`.
+- The Edge Function reads the service-role key from the server-side Supabase Edge Function secret named `Service_ROLE_KEY`. This custom name is used because the Supabase dashboard rejects the `SUPABASE_*` prefix for user-defined secrets. The value must still be the service_role key for this same project; it must never be exposed to the browser or chat.
+- If the secret is unavailable, the existing AI workflow does not fail; the response reports `task_ledger_saved: false`.
 - No API secrets, raw bearer tokens, or model prompts are stored in the ledger input.
 
 ## Current limitations
