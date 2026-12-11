@@ -14,12 +14,17 @@ begin
     raise exception 'service role required' using errcode = '42501';
   end if;
 
-  if jsonb_typeof(p_tasks) is distinct from 'array'
-     or jsonb_array_length(p_tasks) = 0
-     or jsonb_typeof(p_events) is distinct from 'array'
-     or jsonb_array_length(p_events) = 0 then
-    raise exception 'tasks and events must be non-empty JSON arrays'
-      using errcode = '22023';
+  if jsonb_typeof(p_tasks) is distinct from 'array' then
+    raise exception 'tasks must be a JSON array' using errcode = '22023';
+  end if;
+  if jsonb_array_length(p_tasks) = 0 then
+    raise exception 'tasks must not be empty' using errcode = '22023';
+  end if;
+  if jsonb_typeof(p_events) is distinct from 'array' then
+    raise exception 'events must be a JSON array' using errcode = '22023';
+  end if;
+  if jsonb_array_length(p_events) = 0 then
+    raise exception 'events must not be empty' using errcode = '22023';
   end if;
 
   insert into public.agent_tasks (
