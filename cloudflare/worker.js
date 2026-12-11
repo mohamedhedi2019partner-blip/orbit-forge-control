@@ -230,7 +230,7 @@ export default{async fetch(request,env,ctx){
   const planner=await runAgent("Planner","Give a plan in at most 3 short bullet points. Do not write generic success criteria.", "",20);
   completedAgents.push({name:"Planner",result:planner});
   failureStage="Specialist";
-  const specialist=await runAgent("Specialist","Do the task and provide the actual requested answer in complete sentences. Do not describe the plan or your role.",planner,12);
+  const specialist=await runAgent("Specialist","Do the task and provide the actual requested answer in complete sentences. Do not describe the plan or your role.",planner,3);
   completedAgents.push({name:"Specialist",result:specialist});
   failureStage="Reviewer";
   const reviewer=await runAgent("Reviewer","Review the Specialist answer against the original task. Return exactly one word: ACCEPTED if it fully answers the task, otherwise REJECTED. Do not add any explanation, heading, role description, or punctuation.", "Original user task:\n"+prompt+"\n\nAnswer to review:\n"+specialist,2);
