@@ -1,6 +1,7 @@
 const MODEL="@cf/zai-org/glm-4.7-flash";
 const DAILY_TASK_LIMIT=20,MAX_PROMPT_CHARS=3000,MAX_OUTPUT_TOKENS=768;
-const ALLOWED_ORIGINS=new Set(["https://orbit-forge-control.vercel.app","https://orbit-forge-control-qnfx267te-mohamedhedi2019partner-7493.vercel.app","https://orbit-forge-control-git-main-mohamedhedi2019partner-7493.vercel.app","https://id-preview--4cd48d14-ed04-4cac-adb0-92a19a3ad6f7.lovable.app"]);
+const ALLOWED_ORIGINS=new Set(["https://orbit-forge-control.vercel.app",  "https://orbit-forge-control-hgewt50bo-mohamedhedi2019partner-7493.vercel.app",
+"https://orbit-forge-control-qnfx267te-mohamedhedi2019partner-7493.vercel.app","https://orbit-forge-control-git-main-mohamedhedi2019partner-7493.vercel.app","https://id-preview--4cd48d14-ed04-4cac-adb0-92a19a3ad6f7.lovable.app"]);
 function json(data,status=200,origin=""){const headers={"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Vary":"Origin"};if(origin&&ALLOWED_ORIGINS.has(origin)){headers["Access-Control-Allow-Origin"]=origin;headers["Access-Control-Allow-Methods"]="POST, OPTIONS, GET";headers["Access-Control-Allow-Headers"]="Content-Type, Authorization";}return new Response(JSON.stringify(data),{status,headers});}
 export function extractText(value,depth=0){
  if(depth>12||value==null)return "";
@@ -50,10 +51,15 @@ export default{async fetch(request,env){
  const authResponse=await fetch(env.SUPABASE_URL+"/auth/v1/user",{headers:{"apikey":env.SUPABASE_ANON_KEY,"Authorization":authorization}});
  if(!authResponse.ok)return json({error:"Session expired or invalid. Sign in again."},401,origin);
  const user=await authResponse.json();if(!user?.id)return json({error:"Unable to verify account."},401,origin);
+ const contentLength=Number(request.headers.get("Content-Length")||"0");
+ if(Number.isFinite(contentLength)&&contentLength>12000)return json({error:"Request body is too large."},413,origin);
  let body;try{body=await request.json();}catch{return json({error:"Invalid JSON body."},400,origin);}
  const prompt=typeof body?.prompt==="string"?body.prompt.trim():"";
  if(!prompt||prompt.length>MAX_PROMPT_CHARS)return json({error:"Task must contain 1 to "+MAX_PROMPT_CHARS+" characters."},400,origin);
- const day=new Date().toISOString().slice(0,10),usageKey="orbit-forge-ai:daily:"+day,userUsageKey=usageKey+":user:"+user.id,globalUsed=Number(await env.USAGE_KV.get(usageKey)||"0"),userUsed=Number(await env.USAGE_KV.get(userUsageKey)||"0");
+ const day=new Date().toISOString().slice(0,10),usageKey="orbit-forge-ai:daily:"+day,userUsageKey=usageKey+":user:"+user.id;
+ const [globalRaw,userRaw]=await Promise.all([env.USAGE_KV.get(usageKey),env.USAGE_KV.get(userUsageKey)]);
+ const globalUsed=globalRaw===null?0:Number(globalRaw),userUsed=userRaw===null?0:Number(userRaw);
+ if(!Number.isSafeInteger(globalUsed)||globalUsed<0||!Number.isSafeInteger(userUsed)||userUsed<0)return json({error:"Usage protection is temporarily unavailable. Please try again later."},503,origin);
  if(globalUsed>=DAILY_TASK_LIMIT||userUsed>=10)return json({error:"The free daily safety limit has been reached. It resets at 00:00 UTC.",dailyLimit:DAILY_TASK_LIMIT,used:userUsed},429,origin);
  
  let retryCount=0;
