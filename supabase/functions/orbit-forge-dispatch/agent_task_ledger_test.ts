@@ -1,5 +1,5 @@
 import { assertEquals, assertExists } from "jsr:@std/assert";
-import { buildCompletedAgentLedger, persistAgentTaskLedger, persistCompletedAgentTasks, toTaskRole } from "../_shared/agent-task-ledger.ts";
+import { buildCompletedAgentLedger, buildFailedAgentLedger, persistAgentTaskLedger, persistCompletedAgentTasks, persistFailedAgentTasks, toTaskRole } from "../_shared/agent-task-ledger.ts";
 
 const workerResult = {
   success: true,
@@ -112,4 +112,58 @@ Deno.test("does not report success when the atomic storage call throws", async (
     },
   });
   assertEquals(saved, false);
+});
+
+
+Deno.test("records completed stages before a failed Reviewer without inventing later stages", () => {
+  let nextId = 0;
+  const payload = buildFailedAgentLedger("user-1", "run-failed", {
+    failureStage: "Reviewer",
+    model: "@cf/zai-org/glm-4.7-flash",
+    aiDiagnostic: { agent: "Reviewer", attempt: 2, message: "invalid output" },
+    agents: [
+      { name: "Planner", result: "Plan was completed" },
+      { name: "Specialist", result: "Answer was completed" },
+    ],
+  }, { now: "2026-12-11T00:00:00.000Z", createId: () => `task-${++nextId}` });
+
+  assertExists(payload);
+  assertEquals(payload.tasks.map((task) => task.role), ["planner", "specialist", "reviewer"]);
+  assertEquals(payload.tasks.map((task) => task.status), ["completed", "completed", "failed"]);
+  assertEquals(payload.tasks.map((task) => task.parent_task_id), [null, "task-1", "task-2"]);
+  assertEquals(payload.tasks[0].output, { text: "Plan was completed" });
+  assertEquals(payload.tasks[2].output, null);
+  assertEquals(payload.tasks[2].attempt, 2);
+  assertEquals(payload.events.map((event) => event.event_type), [
+    "assigned", "completed", "assigned", "completed", "assigned", "failed",
+  ]);
+});
+
+Deno.test("does not fabricate missing partial outputs or stages after failure", () => {
+  const payload = buildFailedAgentLedger("u", "r", {
+    failureStage: "Specialist",
+    agents: [{ name: "Planner", result: "Plan" }, { name: "Coordinator", result: "must be ignored" }],
+  }, { createId: (() => { let i = 0; return () => String(++i); })() });
+  assertExists(payload);
+  assertEquals(payload.tasks.map((task) => task.role), ["planner", "specialist"]);
+  assertEquals(payload.tasks.map((task) => task.status), ["completed", "failed"]);
+  assertEquals(buildFailedAgentLedger("u", "r", { failureStage: "Unknown" }), null);
+});
+
+Deno.test("persists the partial task chain and failure event in one atomic call", async () => {
+  const calls: Array<{ tasks: number; events: number }> = [];
+  const saved = await persistFailedAgentTasks("user-1", "run-1", {
+    failureStage: "Reviewer",
+    agents: [
+      { name: "Planner", result: "Plan" },
+      { name: "Specialist", result: "Answer" },
+    ],
+  }, {
+    persistLedger: async (tasks, events) => {
+      calls.push({ tasks: tasks.length, events: events.length });
+      return { error: null };
+    },
+  }, { createId: (() => { let i = 0; return () => `id-${++i}`; })() });
+  assertEquals(saved, true);
+  assertEquals(calls, [{ tasks: 3, events: 6 }]);
 });

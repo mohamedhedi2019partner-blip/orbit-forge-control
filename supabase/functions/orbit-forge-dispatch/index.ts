@@ -2,55 +2,11 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 import { ALLOWED_ORIGINS, corsHeadersFor, reply, validatePrompt } from "../_shared/http.ts";
-import { persistAgentTaskLedger, persistCompletedAgentTasks, toTaskRole } from "../_shared/agent-task-ledger.ts";
+import { persistCompletedAgentTasks, persistFailedAgentTasks } from "../_shared/agent-task-ledger.ts";
 
 const WORKER_URL = "https://orbit-forge-ai.mohamedhedi2019partner.workers.dev/run";
 
 type AdminClient = ReturnType<typeof createClient<any>>;
-
-async function persistFailedAgentTask(
-  admin: AdminClient,
-  userId: string,
-  runId: string,
-  workerResult: Record<string, unknown>,
-): Promise<boolean> {
-  const role = toTaskRole(workerResult.failureStage);
-  if (!role) return false;
-  const now = new Date().toISOString();
-  const diagnostic = safeAiDiagnostic(workerResult.aiDiagnostic);
-  const taskId = crypto.randomUUID();
-  const task = {
-    id: taskId,
-    user_id: userId,
-    workflow_run_id: runId,
-    parent_task_id: null,
-    role,
-    provider: "cloudflare_workers_ai",
-    model: typeof workerResult.model === "string" ? workerResult.model.slice(0, 120) : null,
-    status: "failed",
-    attempt: diagnostic && typeof diagnostic.attempt === "number" ? diagnostic.attempt : 1,
-    input: { workflow_run_id: runId },
-    output: null,
-    error: diagnostic ?? { code: "agent_stage_failed" },
-    created_at: now,
-    started_at: null,
-    completed_at: now,
-    updated_at: now,
-  };
-  const events = [
-    { user_id: userId, task_id: taskId, event_type: "assigned", from_status: null, to_status: "queued", details: { role } },
-    { user_id: userId, task_id: taskId, event_type: "failed", from_status: "queued", to_status: "failed", details: diagnostic ?? { code: "agent_stage_failed" } },
-  ];
-  return await persistAgentTaskLedger([task], events, {
-    persistLedger: async (tasks, taskEvents) => {
-      const { error } = await admin.rpc("persist_agent_task_ledger", {
-        p_tasks: tasks,
-        p_events: taskEvents,
-      });
-      return { error };
-    },
-  });
-}
 
 function safeAiDiagnostic(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -242,7 +198,15 @@ Deno.serve(async (req: Request) => {
       },
     });
     const taskLedgerSaved = admin
-      ? await persistFailedAgentTask(admin, authData.user.id, run.id, workerResult).catch(() => false)
+      ? await persistFailedAgentTasks(authData.user.id, run.id, workerResult, {
+          persistLedger: async (tasks, taskEvents) => {
+            const { error } = await admin.rpc("persist_agent_task_ledger", {
+              p_tasks: tasks,
+              p_events: taskEvents,
+            });
+            return { error };
+          },
+        }).catch(() => false)
       : false;
     return reply(workerResponse.status >= 400 ? workerResponse.status : 502, {
       error: "ai_task_failed",

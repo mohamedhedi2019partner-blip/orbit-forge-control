@@ -190,16 +190,21 @@ export default{async fetch(request,env,ctx){
  };
 
  let failureStage="Planner";
+ const completedAgents=[];
  try{
   const planner=await runAgent("Planner","Give a plan in at most 3 short bullet points. Do not write generic success criteria.", "",20);
+  completedAgents.push({name:"Planner",result:planner});
   failureStage="Specialist";
   const specialist=await runAgent("Specialist","Do the task and provide the actual requested answer in complete sentences. Do not describe the plan or your role.",planner,12);
+  completedAgents.push({name:"Specialist",result:specialist});
   failureStage="Reviewer";
-  const reviewer=await runAgent("Reviewer","Audit the Specialist answer for completeness, relevance, and whether it actually fulfils the user's task. Your FIRST word must be exactly ACCEPTED only if the answer is complete and usable. Otherwise your FIRST word must be exactly REJECTED, followed by a brief reason. Never approve an incomplete sentence, copied role description, plan in place of the requested answer, or missing requested report. Do not rewrite the answer.", "Original user task:\n"+prompt+"\n\nAnswer to review:\n"+specialist,2);
+  const reviewer=await runAgent("Reviewer","Review the Specialist answer against the original task. Return exactly one word: ACCEPTED if it fully answers the task, otherwise REJECTED. Do not add any explanation, heading, role description, or punctuation.", "Original user task:\n"+prompt+"\n\nAnswer to review:\n"+specialist,2);
   if(!isReviewApproved(reviewer))throw new Error("Reviewer rejected the Specialist answer: "+reviewer.slice(0,180));
+  completedAgents.push({name:"Reviewer",result:reviewer});
   failureStage="Coordinator";
   const final=await runAgent("Coordinator","Produce the complete final answer for the user, once only. Use the Specialist answer and apply only necessary Reviewer corrections. Do not include stage names, plans, criteria, or repeated content.", "Original user task:\n"+prompt+"\n\nSpecialist answer:\n"+specialist+"\nReviewer verdict:\n"+reviewer,3);
+  completedAgents.push({name:"Coordinator",result:final});
   await finalizeReservation("commit");
-  return json({success:true,engine:"Cloudflare Workers AI",model:MODEL,taskId:crypto.randomUUID(),agents:[{name:"Planner",result:planner},{name:"Specialist",result:specialist},{name:"Reviewer",result:reviewer},{name:"Coordinator",result:final}],final,usage:{agentCalls:4,maxOutputTokensPerAgent:MAX_OUTPUT_TOKENS,dailyTaskLimit:DAILY_TASK_LIMIT,dailyTasksUsed:reservedUsage,freeAllocationGuard:"No Gemini, Manus, or paid external provider calls.",retryAttempts:retryCount}},200,origin);
- }catch(error){await finalizeReservation("release");const incidentId=crypto.randomUUID();const failure=getWorkflowFailure(error,failureStage,failureAiDiagnostic);console.error("AI workflow failed",{incidentId,...failure});return json({success:false,error:"The AI task could not be completed.",incidentId,...failure,usage:{dailyTaskLimit:DAILY_TASK_LIMIT,dailyTasksUsed:0,retryAttempts:retryCount}},502,origin);}
+  return json({success:true,engine:"Cloudflare Workers AI",model:MODEL,taskId:crypto.randomUUID(),agents:completedAgents,final,usage:{agentCalls:4,maxOutputTokensPerAgent:MAX_OUTPUT_TOKENS,dailyTaskLimit:DAILY_TASK_LIMIT,dailyTasksUsed:reservedUsage,freeAllocationGuard:"No Gemini, Manus, or paid external provider calls.",retryAttempts:retryCount}},200,origin);
+ }catch(error){await finalizeReservation("release");const incidentId=crypto.randomUUID();const failure=getWorkflowFailure(error,failureStage,failureAiDiagnostic);console.error("AI workflow failed",{incidentId,...failure});return json({success:false,error:"The AI task could not be completed.",incidentId,...failure,model:MODEL,agents:completedAgents,usage:{dailyTaskLimit:DAILY_TASK_LIMIT,dailyTasksUsed:0,retryAttempts:retryCount}},502,origin);}
 }};
