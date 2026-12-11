@@ -88,7 +88,7 @@ export function inspectResponseShape(result){
  const choice=Array.isArray(result?.choices)?result.choices[0]:undefined;
  const message=choice?.message;
  const delta=choice?.delta;
- const content=message?.content??delta?.content;
+ const content=message&&Object.prototype.hasOwnProperty.call(message,"content")?message.content:delta?.content;
  const contentBlocks=Array.isArray(content)?content:[];
  return {
   choiceCount:Array.isArray(result?.choices)?result.choices.length:0,
