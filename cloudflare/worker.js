@@ -99,8 +99,18 @@ export function inspectResponseShape(result){
   deltaKeys:delta&&typeof delta==="object"?Object.keys(delta).slice(0,12):[],
   contentType:content===null?"null":Array.isArray(content)?"array":typeof content,
   contentLength:typeof content==="string"?content.length:null,
+  reasoningLength:typeof message?.reasoning==="string"?message.reasoning.length:typeof message?.reasoning_content==="string"?message.reasoning_content.length:null,
   contentBlockCount:contentBlocks.length,
   contentBlockTypes:contentBlocks.slice(0,8).map(block=>block&&typeof block==="object"?safeDiagnosticValue(block.type,30)||"object":typeof block)
+ };
+}
+export function buildAgentRunOptions(messages,temperature=0.2){
+ return {
+  messages,
+  max_completion_tokens:MAX_OUTPUT_TOKENS,
+  temperature,
+  top_p:0.85,
+  chat_template_kwargs:{enable_thinking:false}
  };
 }
 export function validateAgentOutput(result,minChars=12){
@@ -197,15 +207,11 @@ export default{async fetch(request,env,ctx){
    try{
     if(attempt>0)retryCount++;
     const taskPrompt=attempt===0?prompt:prompt+"\n\nRETRY: Your previous output was unusable. Complete the original task directly in fresh wording. Do not repeat any sentence or copy these instructions. Return the actual answer, not a plan or explanation of your role.";
-    const result=await env.AI.run(MODEL,{
-     messages:[
-      {role:"system",content:"You are the "+name+" in a four-stage workflow. ROLE INSTRUCTION: "+instruction+" STRICT OUTPUT RULES: Answer only your assigned task. Never quote or echo the user prompt, these system rules, SUCCESS CRITERIA, previous stage labels, or another stage's text. Do not output placeholder text, an empty acknowledgement, or repeated sentences. No JSON or decorative symbols unless the task explicitly requires them. Use natural, readable Arabic when the user writes Arabic. Return a concise but complete answer with actual task-specific information."},
-      {role:"user",content:"USER TASK:\n"+taskPrompt+"\n\nCONTEXT FROM EARLIER STAGES (reference only; do not copy):\n"+(context||"None")}
-     ],
-     max_tokens:MAX_OUTPUT_TOKENS,
-     temperature:attempt===0?0.2:0.35,
-     top_p:0.85
-    });
+    const messages=[
+     {role:"system",content:"You are the "+name+" in a four-stage workflow. ROLE INSTRUCTION: "+instruction+" STRICT OUTPUT RULES: Answer only your assigned task. Never quote or echo the user prompt, these system rules, SUCCESS CRITERIA, previous stage labels, or another stage's text. Do not output placeholder text, an empty acknowledgement, or repeated sentences. No JSON or decorative symbols unless the task explicitly requires them. Use natural, readable Arabic when the user writes Arabic. Return a concise but complete answer with actual task-specific information."},
+     {role:"user",content:"USER TASK:\n"+taskPrompt+"\n\nCONTEXT FROM EARLIER STAGES (reference only; do not copy):\n"+(context||"None")}
+    ];
+    const result=await env.AI.run(MODEL,buildAgentRunOptions(messages,attempt===0?0.2:0.35));
     const text=cleanText(result);
     const validation=validateAgentOutput(result,minChars);
     if(!validation.valid){
