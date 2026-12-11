@@ -2,19 +2,11 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 import { ALLOWED_ORIGINS, corsHeadersFor, reply, validatePrompt } from "../_shared/http.ts";
+import { buildCompletedAgentLedger, toTaskRole } from "../_shared/agent-task-ledger.ts";
 
 const WORKER_URL = "https://orbit-forge-ai.mohamedhedi2019partner.workers.dev/run";
 
 type AdminClient = ReturnType<typeof createClient<any>>;
-
-const TASK_ROLES = ["planner", "specialist", "reviewer", "coordinator"] as const;
-type TaskRole = (typeof TASK_ROLES)[number];
-
-function toTaskRole(value: unknown): TaskRole | null {
-  if (typeof value !== "string") return null;
-  const normalized = value.toLowerCase();
-  return TASK_ROLES.includes(normalized as TaskRole) ? normalized as TaskRole : null;
-}
 
 async function persistCompletedAgentTasks(
   admin: AdminClient,
@@ -22,46 +14,15 @@ async function persistCompletedAgentTasks(
   runId: string,
   workerResult: Record<string, unknown>,
 ): Promise<boolean> {
-  if (!Array.isArray(workerResult.agents) || workerResult.agents.length !== TASK_ROLES.length) return false;
-  const completedAt = new Date().toISOString();
-  const model = typeof workerResult.model === "string" ? workerResult.model.slice(0, 120) : null;
-  const taskIds = TASK_ROLES.map(() => crypto.randomUUID());
-  const rows: Array<Record<string, unknown>> = [];
-  for (let index = 0; index < TASK_ROLES.length; index++) {
-    const role = TASK_ROLES[index];
-    const agent = workerResult.agents.find((item) =>
-      item && typeof item === "object" && toTaskRole((item as Record<string, unknown>).name) === role
-    ) as Record<string, unknown> | undefined;
-    if (!agent || typeof agent.result !== "string") return false;
-    rows.push({
-      id: taskIds[index],
-      user_id: userId,
-      workflow_run_id: runId,
-      parent_task_id: index === 0 ? null : taskIds[index - 1],
-      role,
-      provider: "cloudflare_workers_ai",
-      model,
-      status: "completed",
-      attempt: 1,
-      input: { workflow_run_id: runId, context_source: index === 0 ? "workflow_input" : "parent_task" },
-      output: { text: agent.result.slice(0, 5000) },
-      created_at: completedAt,
-      // The current Worker does not emit per-agent start timestamps.
-      // Keep started_at null rather than inventing a start time after completion.
-      completed_at: completedAt,
-      updated_at: completedAt,
-    });
-  }
-  const { error: taskError } = await admin.from("agent_tasks").insert(rows);
+  const payload = buildCompletedAgentLedger(userId, runId, workerResult);
+  if (!payload) return false;
+
+  const { error: taskError } = await admin.from("agent_tasks").insert(payload.tasks);
   if (taskError) return false;
 
-  const events = TASK_ROLES.flatMap((role, index) => [
-    { user_id: userId, task_id: taskIds[index], event_type: "assigned", from_status: null, to_status: "queued", details: { role } },
-    { user_id: userId, task_id: taskIds[index], event_type: "completed", from_status: "queued", to_status: "completed", details: { provider: "cloudflare_workers_ai" } },
-  ]);
-  const { error: eventError } = await admin.from("agent_task_events").insert(events);
+  const { error: eventError } = await admin.from("agent_task_events").insert(payload.events);
   if (eventError) {
-    await admin.from("agent_tasks").delete().in("id", taskIds);
+    await admin.from("agent_tasks").delete().in("id", payload.tasks.map((task) => task.id));
     return false;
   }
   return true;
