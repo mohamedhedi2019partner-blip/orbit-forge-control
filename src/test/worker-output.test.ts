@@ -23,6 +23,14 @@ describe("Cloudflare Worker output validation", () => {
     expect(looksCorrupt("هذه جملة متكررة\nهذه جملة متكررة\nهذه جملة متكررة")).toBe(true);
   });
 
+  it("accepts a useful answer that naturally reuses common words", () => {
+    expect(looksCorrupt("الخطة تبدأ بتحديد المشكلة. بعد ذلك نختبر الحل ونقيس النتيجة. إذا نجح الاختبار نعتمد الحل.")).toBe(false);
+  });
+
+  it("rejects output that echoes internal task instructions", () => {
+    expect(looksCorrupt("USER TASK: اكتب الإجابة\nهذه هي الإجابة المطلوبة.")).toBe(true);
+  });
+
   it("rejects empty and too-short output", () => {
     expect(looksCorrupt("")).toBe(true);
     expect(looksCorrupt("نعم")).toBe(false);
