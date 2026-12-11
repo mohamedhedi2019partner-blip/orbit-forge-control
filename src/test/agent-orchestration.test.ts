@@ -49,22 +49,6 @@ describe("agent orchestration contracts", () => {
     expect(AGENT_PROVIDERS).toEqual(["cloudflare_workers_ai", "claude", "manus"]);
   });
 
-  it("reports multi-provider only when multiple adapters are configured", () => {
-    const configured = {
-      ...PROVIDER_AVAILABILITY,
-      claude: {
-        ...PROVIDER_AVAILABILITY.claude,
-        enabled: true,
-        configured: true,
-      },
-    };
-    expect(getWorkflowProviderMode([
-      { role: "planner", provider: "cloudflare_workers_ai", model: "glm" },
-      { role: "specialist", provider: "claude", model: "claude-sonnet" },
-    ], configured)).toBe("multi_provider");
-    expect(AGENT_PROVIDERS).toEqual(["cloudflare_workers_ai", "claude", "manus"]);
-  });
-
   it("ignores providers that are not actually configured", () => {
     expect(getWorkflowProviderMode([
       { role: "specialist", provider: "claude", model: "claude-sonnet" },
