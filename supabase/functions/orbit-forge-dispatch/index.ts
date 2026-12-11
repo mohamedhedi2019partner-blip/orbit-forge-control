@@ -148,6 +148,16 @@ Deno.serve(async (req: Request) => {
   const { data: authData, error: authError } = await supabase.auth.getUser(token);
   if (authError || !authData.user) return reply(401, { error: "invalid_session" }, origin);
 
+  // Service-role access stays server-side and is used only for the task ledger.
+  // If the key is unavailable, the existing workflow still runs and reports
+  // that ledger persistence was skipped rather than failing the user's task.
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  const admin = serviceRoleKey
+    ? createClient(supabaseUrl, serviceRoleKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      })
+    : null;
+
   let body: { prompt?: unknown; workflow_id?: unknown };
   try {
     body = await req.json();
@@ -272,9 +282,13 @@ Deno.serve(async (req: Request) => {
         ai_diagnostic: aiDiagnostic,
       },
     });
+    const taskLedgerSaved = admin
+      ? await persistFailedAgentTask(admin, authData.user.id, run.id, workerResult).catch(() => false)
+      : false;
     return reply(workerResponse.status >= 400 ? workerResponse.status : 502, {
       error: "ai_task_failed",
       run_id: run.id,
+      task_ledger_saved: taskLedgerSaved,
       details: reason,
       result: workerResult,
       message: "The AI task failed. The failure details were saved in run history.",
@@ -316,6 +330,10 @@ Deno.serve(async (req: Request) => {
     },
   });
 
+  const taskLedgerSaved = admin
+    ? await persistCompletedAgentTasks(admin, authData.user.id, run.id, workerResult).catch(() => false)
+    : false;
+
   // Phone automation is intentionally disabled during normal AI task execution.
   const macrodroidTriggered = false;
 
@@ -324,6 +342,7 @@ Deno.serve(async (req: Request) => {
     execution_started: true,
     execution_completed: true,
     activity_log_saved: !logError,
+    task_ledger_saved: taskLedgerSaved,
     macrodroid_triggered: macrodroidTriggered,
     result: workerResult,
   }, origin);
