@@ -39,17 +39,16 @@ export function parseUsageCounter(raw) {
 }
 function safeDiagnosticValue(value,max=120){
  if(value===undefined||value===null)return undefined;
- return String(value).replace(/(?:Bearer\\s+)[A-Za-z0-9._~+\\/-]+=*/gi,"Bearer [redacted]")
-  .replace(/(?:api[_-]?key|token|secret|authorization)\\s*[:=]\\s*[^\\s,;]+/gi,"[redacted]")
-  .replace(/https?:\\/\\/[^\\s]+/g,"[url]")
-  .replace(/[\\r\\n\\t]+/g," ").trim().slice(0,max);
+ return String(value).replace(/(?:Bearer\s+)[A-Za-z0-9._~+\/-]+=*/gi,"Bearer [redacted]")
+  .replace(/(?:api[_-]?key|token|secret|authorization)\s*[:=]\s*[^\s,;]+/gi,"[redacted]")
+  .replace(/https?:\/\/[^\s]+/g,"[url]")
+  .replace(/[\r\n\t]+/g," ").trim().slice(0,max);
 }
 export function getAiErrorDiagnostic(error,agent,attempt){
  const source=error&&typeof error==="object"?error:{};
  const response=source.response&&typeof source.response==="object"?source.response:{};
- const data=source.data&&typeof source.data==="object"?source.data:{};
  const status=source.status??source.statusCode??response.status;
- const code=source.code??source.error?.code??data.code;
+ const code=source.code??source.error?.code??source.data?.code;
  const requestId=source.requestId??source.request_id??source.cfRequestId??response.headers?.get?.("cf-ray")??response.headers?.get?.("x-request-id");
  const message=safeDiagnosticValue(source.message??source.error?.message??error,180)||"Unknown AI provider error";
  return {
