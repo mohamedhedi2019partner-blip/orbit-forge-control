@@ -6,7 +6,8 @@ describe("AI Hub honesty rules", () => {
     expect(getStatus("cloudflare-ai")).toBe("verified");
     expect(verifiedIntegrationIds.has("cloudflare-ai")).toBe(true);
     for (const integration of integrations) {
-      if (integration.id !== "cloudflare-ai") expect(getStatus(integration.id)).toBe("not_verified");
+      if (integration.id === "supabase") expect(getStatus(integration.id)).toBe("configured");
+      else if (integration.id !== "cloudflare-ai") expect(getStatus(integration.id)).toBe("not_verified");
     }
   });
   it("has no real events and labels all local events as demo", () => {
