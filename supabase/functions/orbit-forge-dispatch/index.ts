@@ -106,9 +106,10 @@ Deno.serve(async (req: Request) => {
   if (authError || !authData.user) return reply(401, { error: "invalid_session" }, origin);
 
   // Service-role access stays server-side and is used only for the task ledger.
+  // The project uses a custom secret name because Supabase reserves SUPABASE_* names.
   // If the key is unavailable, the existing workflow still runs and reports
   // that ledger persistence was skipped rather than failing the user's task.
-  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  const serviceRoleKey = Deno.env.get("Service_ROLE_KEY");
   const admin = serviceRoleKey
     ? createClient<any>(supabaseUrl, serviceRoleKey, {
         auth: { persistSession: false, autoRefreshToken: false },
