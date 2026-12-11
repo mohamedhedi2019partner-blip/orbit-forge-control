@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { PageHeader, Notice } from "@/components/hub/PageHeader";
 import { StatusBadge } from "@/components/hub/StatusBadge";
-import { demoEvents, getStatus, integrations, workflow } from "@/lib/hub-data";
+import { demoEvents, getIntegrationSummary, getStatus, integrations, workflow } from "@/lib/hub-data";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -18,8 +18,7 @@ export const Route = createFileRoute("/")({
 });
 
 function Overview() {
-  const configured = integrations.filter((i) => getStatus(i.id) === "configured").length;
-  const needsSetup = integrations.filter((i) => getStatus(i.id) === "not_verified").length;
+  const integrationSummary = getIntegrationSummary();
   return (
     <>
       <PageHeader title="لوحة AI Hub" fr="Vue d'ensemble">
@@ -30,9 +29,9 @@ function Overview() {
       </Notice>
       <section aria-labelledby="sum" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <h2 id="sum" className="sr-only">ملخص الحالة</h2>
-        <Stat label="التكاملات" value={integrations.length} />
-        <Stat label="مهيأ" value={configured} />
-        <Stat label="يحتاج ربط" value={needsSetup} />
+        <Stat label="التكاملات" value={integrationSummary.total} />
+        <Stat label="مربوط / متحقق" value={integrationSummary.connected} />
+        <Stat label="يحتاج ربط" value={integrationSummary.needsSetup} />
         <Stat label="أحداث حقيقية" value={0} />
       </section>
 

@@ -94,3 +94,14 @@ export const realEvents: ActivityEvent[] = [];
 export function integrationName(id: string): string {
   return integrations.find((i) => i.id === id)?.name ?? id;
 }
+
+
+/** Dashboard counts: configured and verified integrations are both connected states. */
+export function getIntegrationSummary() {
+  const statuses = integrations.map((integration) => getStatus(integration.id));
+  return {
+    total: integrations.length,
+    connected: statuses.filter((status) => status === "configured" || status === "verified").length,
+    needsSetup: statuses.filter((status) => status === "not_verified").length,
+  };
+}
