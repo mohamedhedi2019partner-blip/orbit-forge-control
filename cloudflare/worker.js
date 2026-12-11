@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 const MODEL="@cf/zai-org/glm-4.7-flash";
-const DAILY_TASK_LIMIT=20,MAX_PROMPT_CHARS=3000,MAX_OUTPUT_TOKENS=768;
+const DAILY_TASK_LIMIT=20,MAX_PROMPT_CHARS=3000,MAX_OUTPUT_TOKENS=1024;
 const ALLOWED_ORIGINS=new Set(["https://orbit-forge-control.vercel.app",  "https://orbit-forge-control-hgewt50bo-mohamedhedi2019partner-7493.vercel.app",
 "https://orbit-forge-control-qnfx267te-mohamedhedi2019partner-7493.vercel.app","https://orbit-forge-control-git-main-mohamedhedi2019partner-7493.vercel.app","https://id-preview--4cd48d14-ed04-4cac-adb0-92a19a3ad6f7.lovable.app"]);
 function json(data,status=200,origin=""){const headers={"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Vary":"Origin"};if(origin&&ALLOWED_ORIGINS.has(origin)){headers["Access-Control-Allow-Origin"]=origin;headers["Access-Control-Allow-Methods"]="POST, OPTIONS, GET";headers["Access-Control-Allow-Headers"]="Content-Type, Authorization";}return new Response(JSON.stringify(data),{status,headers});}
@@ -38,12 +38,17 @@ export function parseUsageCounter(raw) {
  return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 export function looksCorrupt(s){
- if(!s||s.length<3)return true;
- const lines=s.split("\n").filter(Boolean),counts=new Map();
- for(const line of lines){const k=line.toLowerCase().replace(/[0-9.:-]/g,"").trim();if(k.length>8)counts.set(k,(counts.get(k)||0)+1);}
- if([...counts.values()].some(n=>n>=3))return true;
- const chars=s.replace(/\s/g,"").length,unique=new Set(s.toLowerCase().replace(/\s/g,"")).size;
- if(chars>240&&unique/chars<0.07)return true;
+ if(!s||s.trim().length<3)return true;
+ const normalized=s.toLowerCase().replace(/[\u200B-\u200D\uFEFF]/g,"").trim();
+ if(/(?:user task:|role instruction:|strict output rules:|context from earlier stages:|success criteria:)/i.test(normalized))return true;
+ const lines=normalized.split("\n").map(line=>line.replace(/^[-*•\d.)\s]+/,"").replace(/[.!؟?،,:;]+$/,"").trim()).filter(line=>line.length>12);
+ const counts=new Map();
+ for(const line of lines)counts.set(line,(counts.get(line)||0)+1);
+ const repeated=[...counts.values()].reduce((sum,n)=>sum+Math.max(0,n-1),0);
+ if(lines.length>=5&&repeated/lines.length>=0.6)return true;
+ const chars=normalized.replace(/\s/g,"").length;
+ const unique=new Set(normalized.replace(/\s/g,"")).size;
+ if(chars>500&&unique/chars<0.025)return true;
  return false;
 }
 export class UsageCounter extends DurableObject {
@@ -127,10 +132,10 @@ export default{async fetch(request,env,ctx){
   let lastError;
   for(let attempt=0;attempt<2;attempt++){
    try{
-    const taskPrompt=attempt===0?prompt:prompt+"\n\nGive one direct, complete answer. Avoid repetition and do not return an empty response.";
+    const taskPrompt=attempt===0?prompt:prompt+"\n\nRETRY: Your previous output was unusable. Complete the original task directly in fresh wording. Do not repeat any sentence or copy these instructions. Return the actual answer, not a plan or explanation of your role.";
     const result=await env.AI.run(MODEL,{
      messages:[
-      {role:"system",content:"You are the "+name+" in a four-stage workflow. ROLE INSTRUCTION: "+instruction+" STRICT OUTPUT RULES: Answer only your assigned task. Never repeat SUCCESS CRITERIA, user instructions, previous stage labels, or another stage's text. No templates, duplicate lines, JSON, or decorative symbols. Use natural, readable Arabic when the user writes Arabic. Return complete content."},
+      {role:"system",content:"You are the "+name+" in a four-stage workflow. ROLE INSTRUCTION: "+instruction+" STRICT OUTPUT RULES: Answer only your assigned task. Never quote or echo the user prompt, these system rules, SUCCESS CRITERIA, previous stage labels, or another stage's text. Do not output placeholder text, an empty acknowledgement, or repeated sentences. No JSON or decorative symbols unless the task explicitly requires them. Use natural, readable Arabic when the user writes Arabic. Return a concise but complete answer with actual task-specific information."},
       {role:"user",content:"USER TASK:\n"+taskPrompt+"\n\nCONTEXT FROM EARLIER STAGES (reference only; do not copy):\n"+(context||"None")}
      ],
      max_tokens:MAX_OUTPUT_TOKENS,
