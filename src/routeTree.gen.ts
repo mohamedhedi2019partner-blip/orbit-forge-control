@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ActivityRouteImport } from './routes/activity'
 import { Route as IntegrationsRouteImport } from './routes/integrations'
+import { Route as RunRouteImport } from './routes/run'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as WorkflowsRouteImport } from './routes/workflows'
 
@@ -30,6 +31,11 @@ const IntegrationsRoute = IntegrationsRouteImport.update({
   path: '/integrations',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RunRoute = RunRouteImport.update({
+  id: '/run',
+  path: '/run',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SetupRoute = SetupRouteImport.update({
   id: '/setup',
   path: '/setup',
@@ -45,6 +51,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/activity': typeof ActivityRoute
   '/integrations': typeof IntegrationsRoute
+  '/run': typeof RunRoute
   '/setup': typeof SetupRoute
   '/workflows': typeof WorkflowsRoute
 }
@@ -52,6 +59,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/activity': typeof ActivityRoute
   '/integrations': typeof IntegrationsRoute
+  '/run': typeof RunRoute
   '/setup': typeof SetupRoute
   '/workflows': typeof WorkflowsRoute
 }
@@ -60,21 +68,31 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/activity': typeof ActivityRoute
   '/integrations': typeof IntegrationsRoute
+  '/run': typeof RunRoute
   '/setup': typeof SetupRoute
   '/workflows': typeof WorkflowsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/activity' | '/integrations' | '/setup' | '/workflows'
+  fullPaths:
+    '/' | '/activity' | '/integrations' | '/run' | '/setup' | '/workflows'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/activity' | '/integrations' | '/setup' | '/workflows'
-  id: '__root__' | '/' | '/activity' | '/integrations' | '/setup' | '/workflows'
+  to: '/' | '/activity' | '/integrations' | '/run' | '/setup' | '/workflows'
+  id:
+    | '__root__'
+    | '/'
+    | '/activity'
+    | '/integrations'
+    | '/run'
+    | '/setup'
+    | '/workflows'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ActivityRoute: typeof ActivityRoute
   IntegrationsRoute: typeof IntegrationsRoute
+  RunRoute: typeof RunRoute
   SetupRoute: typeof SetupRoute
   WorkflowsRoute: typeof WorkflowsRoute
 }
@@ -102,6 +120,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IntegrationsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/run': {
+      id: '/run'
+      path: '/run'
+      fullPath: '/run'
+      preLoaderRoute: typeof RunRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/setup': {
       id: '/setup'
       path: '/setup'
@@ -123,6 +148,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ActivityRoute: ActivityRoute,
   IntegrationsRoute: IntegrationsRoute,
+  RunRoute: RunRoute,
   SetupRoute: SetupRoute,
   WorkflowsRoute: WorkflowsRoute,
 }
