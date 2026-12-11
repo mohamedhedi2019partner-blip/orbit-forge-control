@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 // @ts-ignore Cloudflare Worker module is plain JavaScript.
-import { cleanText, extractText, getAiErrorDiagnostic, getWorkflowFailure, isReviewApproved, looksCorrupt, parseUsageCounter, UsageCounter, validateAgentOutput, buildAgentRunOptions, inspectResponseShape } from "../../cloudflare/worker.js";
+import { cleanText, extractText, getAiErrorDiagnostic, getWorkflowFailure, isReviewApproved, looksCorrupt, parseUsageCounter, UsageCounter, validateAgentOutput, buildAgentRunOptions, inspectResponseShape, REVIEWER_INSTRUCTION } from "../../cloudflare/worker.js";
 
 describe("Cloudflare Worker output validation", () => {
   it("extracts the documented response field", () => {
@@ -78,6 +78,16 @@ describe("Cloudflare Worker output validation", () => {
       detail: "Planner failed",
       aiDiagnostic: { agent: "Planner", attempt: 1, message: "upstream timeout" },
     });
+  });
+
+  it("gives Reviewer an evidence-based rubric and preserves actionable rejection reasons", () => {
+    expect(REVIEWER_INSTRUCTION).toContain("Independently recalculate any arithmetic");
+    expect(REVIEWER_INSTRUCTION).toContain("Do not reject for stylistic preference");
+    expect(REVIEWER_INSTRUCTION).toContain("concrete factual error");
+    expect(REVIEWER_INSTRUCTION).toContain("REJECTED: followed by the specific unmet requirement");
+    expect(isReviewApproved("ACCEPTED")).toBe(true);
+    expect(isReviewApproved("ACCEPTED — arithmetic and all requested items checked")).toBe(true);
+    expect(isReviewApproved("REJECTED: total is incorrect")).toBe(false);
   });
 
   it("accepts only an explicit reviewer approval", () => {

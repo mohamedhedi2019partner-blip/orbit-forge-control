@@ -65,6 +65,7 @@ export function getWorkflowFailure(error,stage,aiDiagnostic){
  const detail=safeDiagnosticValue(error?.message||error||"unknown",240);
  return {failureStage:stage,detail,...(aiDiagnostic?{aiDiagnostic}:{})};
 }
+export const REVIEWER_INSTRUCTION = "Evaluate every explicit deliverable in the original task against the Specialist answer. Independently recalculate any arithmetic. Check that each requested item is present, factually correct, and uses the requested language or tone. ACCEPT the answer when all explicit requirements are materially satisfied. Do not reject for stylistic preference, for details the user did not provide, or merely because the answer explains its calculation. REJECT only when you can identify a concrete factual error or a clearly missing explicit requirement. Return exactly ACCEPTED if all checks pass; otherwise return REJECTED: followed by the specific unmet requirement and brief evidence. Do not invent requirements or missing facts.";
 export function isReviewApproved(s){
  return /^\s*(?:ACCEPTED\b|مقبول(?:\s|$|[،.!؟:]))/i.test(String(s||""));
 }
@@ -239,7 +240,7 @@ export default{async fetch(request,env,ctx){
   const specialist=await runAgent("Specialist","Do the task and provide the actual requested answer in complete sentences. Do not describe the plan or your role.",planner,3);
   completedAgents.push({name:"Specialist",result:specialist});
   failureStage="Reviewer";
-  const reviewer=await runAgent("Reviewer","Review the Specialist answer against the original task. Return exactly one word: ACCEPTED if it fully answers the task, otherwise REJECTED. Do not add any explanation, heading, role description, or punctuation.", "Original user task:\n"+prompt+"\n\nAnswer to review:\n"+specialist,2);
+  const reviewer=await runAgent("Reviewer",REVIEWER_INSTRUCTION, "Original user task:\n"+prompt+"\n\nAnswer to review:\n"+specialist,2);
   if(!isReviewApproved(reviewer))throw new Error("Reviewer rejected the Specialist answer: "+reviewer.slice(0,180));
   completedAgents.push({name:"Reviewer",result:reviewer});
   failureStage="Coordinator";
