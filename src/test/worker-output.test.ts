@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 // @ts-ignore Cloudflare Worker module is plain JavaScript.
-import { cleanText, extractText, looksCorrupt, parseUsageCounter } from "../../cloudflare/worker.js";
+import { cleanText, extractText, looksCorrupt, parseUsageCounter, UsageCounter } from "../../cloudflare/worker.js";
 
 describe("Cloudflare Worker output validation", () => {
   it("extracts the documented response field", () => {
@@ -41,4 +41,73 @@ describe("Cloudflare Worker output validation", () => {
     expect(parseUsageCounter("19")).toBe(19);
   });
 
+});
+
+describe("Cloudflare Durable Object usage reservations", () => {
+  function createCounter() {
+    const values = new Map<string, unknown>();
+    let tail = Promise.resolve();
+    const state = {
+      storage: {
+        transaction: async (callback: (tx: any) => Promise<unknown>) => {
+          const previous = tail;
+          let release!: () => void;
+          tail = new Promise<void>((resolve) => { release = resolve; });
+          await previous;
+          try {
+            return await callback({
+              get: async (key: string) => values.get(key),
+              put: async (key: string, value: unknown) => { values.set(key, value); },
+              delete: async (key: string) => values.delete(key),
+            });
+          } finally {
+            release();
+          }
+        },
+      },
+    };
+    return new UsageCounter(state as any);
+  }
+
+  async function send(counter: UsageCounter, body: Record<string, unknown>) {
+    const response = await counter.fetch(new Request("https://counter.test/usage", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }));
+    return await response.json() as Record<string, any>;
+  }
+
+  it("enforces global and per-user limits under concurrent reservations", async () => {
+    const counter = createCounter();
+    const attempts = await Promise.all(Array.from({ length: 30 }, (_, i) =>
+      send(counter, {
+        operation: "reserve",
+        day: "2026-12-11",
+        userId: "user-" + (i % 3),
+        globalLimit: 20,
+        userLimit: 10,
+      })
+    ));
+    expect(attempts.filter((result) => result.allowed === true)).toHaveLength(20);
+    for (const userId of ["user-0", "user-1", "user-2"]) {
+      const accepted = attempts.filter((result, i) => i % 3 === Number(userId.slice(-1)) && result.allowed);
+      expect(accepted.length).toBeLessThanOrEqual(10);
+    }
+  });
+
+  it("releases a failed reservation exactly once", async () => {
+    const counter = createCounter();
+    const reserved = await send(counter, {
+      operation: "reserve", day: "2026-12-11", userId: "user-a", globalLimit: 1, userLimit: 1,
+    });
+    expect(reserved.allowed).toBe(true);
+    await send(counter, {
+      operation: "release", day: "2026-12-11", userId: "user-a", token: reserved.token,
+    });
+    const next = await send(counter, {
+      operation: "reserve", day: "2026-12-11", userId: "user-a", globalLimit: 1, userLimit: 1,
+    });
+    expect(next.allowed).toBe(true);
+  });
 });
