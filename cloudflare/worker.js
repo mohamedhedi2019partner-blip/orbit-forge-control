@@ -31,6 +31,11 @@ export function cleanText(result){
   .replace(/[ \t]+/g," ").replace(/\r\n/g,"\n").trim();
  return s.split("\n").map(line=>line.trim()).filter(Boolean).join("\n").slice(0,5000);
 }
+export function parseUsageCounter(raw) {
+ if (raw === null || raw === undefined) return 0;
+ const value = Number(raw);
+ return Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
 export function looksCorrupt(s){
  if(!s||s.length<3)return true;
  const lines=s.split("\n").filter(Boolean),counts=new Map();
@@ -58,8 +63,8 @@ export default{async fetch(request,env){
  if(!prompt||prompt.length>MAX_PROMPT_CHARS)return json({error:"Task must contain 1 to "+MAX_PROMPT_CHARS+" characters."},400,origin);
  const day=new Date().toISOString().slice(0,10),usageKey="orbit-forge-ai:daily:"+day,userUsageKey=usageKey+":user:"+user.id;
  const [globalRaw,userRaw]=await Promise.all([env.USAGE_KV.get(usageKey),env.USAGE_KV.get(userUsageKey)]);
- const globalUsed=globalRaw===null?0:Number(globalRaw),userUsed=userRaw===null?0:Number(userRaw);
- if(!Number.isSafeInteger(globalUsed)||globalUsed<0||!Number.isSafeInteger(userUsed)||userUsed<0)return json({error:"Usage protection is temporarily unavailable. Please try again later."},503,origin);
+ const globalUsed=parseUsageCounter(globalRaw),userUsed=parseUsageCounter(userRaw);
+ if(globalUsed===null||userUsed===null)return json({error:"Usage protection is temporarily unavailable. Please try again later."},503,origin);
  if(globalUsed>=DAILY_TASK_LIMIT||userUsed>=10)return json({error:"The free daily safety limit has been reached. It resets at 00:00 UTC.",dailyLimit:DAILY_TASK_LIMIT,used:userUsed},429,origin);
  
  let retryCount=0;
