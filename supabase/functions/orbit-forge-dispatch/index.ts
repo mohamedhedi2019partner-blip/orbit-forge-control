@@ -45,7 +45,8 @@ async function persistCompletedAgentTasks(
       input: { workflow_run_id: runId, context_source: index === 0 ? "workflow_input" : "parent_task" },
       output: { text: agent.result.slice(0, 5000) },
       created_at: completedAt,
-      started_at: completedAt,
+      // The current Worker does not emit per-agent start timestamps.
+      // Keep started_at null rather than inventing a start time after completion.
       completed_at: completedAt,
       updated_at: completedAt,
     });
