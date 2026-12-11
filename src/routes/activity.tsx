@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { EmptyState, Notice, PageHeader } from "@/components/hub/PageHeader";
 import { demoEvents, integrationName, type ActivityEvent } from "@/lib/hub-data";
 import { supabase } from "@/integrations/supabase/client";
+import { getOutputValidationSummary } from "@/lib/activity-diagnostics";
 
 type RunHistoryItem = {
   id: string;
@@ -167,6 +168,7 @@ function ActivityPage() {
                   const diagnostic = rawDiagnostic && typeof rawDiagnostic === "object" && !Array.isArray(rawDiagnostic)
                     ? rawDiagnostic as { agent?: string; attempt?: number; errorName?: string; message?: string; status?: number; code?: string; requestId?: string }
                     : null;
+                  const outputValidation = getOutputValidationSummary(diagnostic?.outputValidation);
                   const agents = Array.isArray(output.agents) ? output.agents as { name?: string; result?: string }[] : [];
                   return (
                     <li key={run.id} className="rounded-xl border border-border bg-card p-4">
@@ -187,6 +189,26 @@ function ActivityPage() {
                         {(diagnostic.status || diagnostic.code) && <p className="mt-1 text-xs text-muted-foreground" dir="ltr">{diagnostic.status ? `HTTP ${diagnostic.status}` : ""}{diagnostic.status && diagnostic.code ? " · " : ""}{diagnostic.code ?? ""}</p>}
                         {diagnostic.attempt && <p className="text-xs text-muted-foreground">المحاولة: {diagnostic.attempt}</p>}
                         {diagnostic.requestId && <p className="break-all text-xs text-muted-foreground" dir="ltr">Request ID: {diagnostic.requestId}</p>}
+                        {outputValidation && <div className="mt-3 border-t border-border/70 pt-3">
+                          <p className="text-sm font-semibold">تفاصيل فحص استجابة النموذج</p>
+                          <dl className="mt-2 grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
+                            {outputValidation.valid !== undefined && <div><dt className="text-muted-foreground">صلاحية المخرجات</dt><dd>{outputValidation.valid ? "صالحة" : "غير صالحة"}</dd></div>}
+                            {outputValidation.reason && <div><dt className="text-muted-foreground">سبب الرفض</dt><dd dir="ltr" className="break-words">{outputValidation.reason}</dd></div>}
+                            {outputValidation.responseType && <div><dt className="text-muted-foreground">نوع الاستجابة</dt><dd dir="ltr">{outputValidation.responseType}</dd></div>}
+                            {outputValidation.choiceCount !== undefined && <div><dt className="text-muted-foreground">عدد الاختيارات</dt><dd dir="ltr">{outputValidation.choiceCount}</dd></div>}
+                            {outputValidation.finishReason && <div><dt className="text-muted-foreground">سبب انتهاء النموذج</dt><dd dir="ltr">{outputValidation.finishReason}</dd></div>}
+                            {outputValidation.messageType && <div><dt className="text-muted-foreground">نوع الرسالة</dt><dd dir="ltr">{outputValidation.messageType}</dd></div>}
+                            {outputValidation.contentType && <div><dt className="text-muted-foreground">نوع المحتوى</dt><dd dir="ltr">{outputValidation.contentType}</dd></div>}
+                            {outputValidation.contentLength !== undefined && <div><dt className="text-muted-foreground">طول المحتوى</dt><dd dir="ltr">{outputValidation.contentLength}</dd></div>}
+                            {outputValidation.contentBlockCount !== undefined && <div><dt className="text-muted-foreground">عدد كتل المحتوى</dt><dd dir="ltr">{outputValidation.contentBlockCount}</dd></div>}
+                            {outputValidation.cleanedLength !== undefined && <div><dt className="text-muted-foreground">الطول بعد التنظيف</dt><dd dir="ltr">{outputValidation.cleanedLength}</dd></div>}
+                            {outputValidation.extractedLength !== undefined && <div><dt className="text-muted-foreground">الطول المستخرج</dt><dd dir="ltr">{outputValidation.extractedLength}</dd></div>}
+                            {outputValidation.choiceKeys.length > 0 && <div className="sm:col-span-2"><dt className="text-muted-foreground">مفاتيح الاختيار</dt><dd dir="ltr" className="break-words">{outputValidation.choiceKeys.join(", ")}</dd></div>}
+                            {outputValidation.messageKeys.length > 0 && <div className="sm:col-span-2"><dt className="text-muted-foreground">مفاتيح الرسالة</dt><dd dir="ltr" className="break-words">{outputValidation.messageKeys.join(", ")}</dd></div>}
+                            {outputValidation.deltaKeys.length > 0 && <div className="sm:col-span-2"><dt className="text-muted-foreground">مفاتيح التدفق</dt><dd dir="ltr" className="break-words">{outputValidation.deltaKeys.join(", ")}</dd></div>}
+                            {outputValidation.contentBlockTypes.length > 0 && <div className="sm:col-span-2"><dt className="text-muted-foreground">أنواع كتل المحتوى</dt><dd dir="ltr" className="break-words">{outputValidation.contentBlockTypes.join(", ")}</dd></div>}
+                          </dl>
+                        </div>}
                       </div>}
                       {agents.length > 0 && <div className="mt-3 space-y-2 border-t border-border pt-3">
                         {agents.map((agent, index) => <div key={agent.name ?? index}>
