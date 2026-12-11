@@ -125,7 +125,13 @@ Deno.serve(async (req: Request) => {
 
   if (!workerResponse.ok || workerResult.success !== true) {
     const completedAt = new Date().toISOString();
-    const reason = `AI worker failed (HTTP ${workerResponse.status})`;
+    const failureStage = typeof workerResult.failureStage === "string" ? workerResult.failureStage : null;
+    const detail = typeof workerResult.detail === "string" ? workerResult.detail.slice(0, 240) : null;
+    const reason = [
+      `AI worker failed (HTTP ${workerResponse.status})`,
+      failureStage,
+      detail,
+    ].filter(Boolean).join(": ");
 
     await supabase
       .from("workflow_runs")
@@ -143,12 +149,20 @@ Deno.serve(async (req: Request) => {
       event_type: "ai_workflow_run_failed",
       title: "AI team task failed",
       provider: "cloudflare_workers_ai",
-      metadata: { run_id: run.id, failure_code: "ai_task_failed", worker_status: workerResponse.status },
+      metadata: {
+        run_id: run.id,
+        failure_code: "ai_task_failed",
+        failure_stage: failureStage,
+        incident_id: typeof workerResult.incidentId === "string" ? workerResult.incidentId : null,
+        worker_status: workerResponse.status,
+      },
     });
     return reply(workerResponse.status >= 400 ? workerResponse.status : 502, {
       error: "ai_task_failed",
       run_id: run.id,
-      message: "The AI task failed. Check the run history for details.",
+      details: reason,
+      result: workerResult,
+      message: "The AI task failed. The failure details were saved in run history.",
     }, origin);
   }
 

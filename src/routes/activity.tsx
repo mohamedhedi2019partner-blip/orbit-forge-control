@@ -1,6 +1,17 @@
+import { useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { EmptyState, Notice, PageHeader } from "@/components/hub/PageHeader";
-import { demoEvents, integrationName, realEvents, type ActivityEvent } from "@/lib/hub-data";
+import { demoEvents, integrationName, type ActivityEvent } from "@/lib/hub-data";
+import { supabase } from "@/integrations/supabase/client";
+
+type RunHistoryItem = {
+  id: string;
+  status: string;
+  error: string | null;
+  created_at: string;
+  input: Record<string, unknown>;
+  output: Record<string, unknown> | null;
+};
 
 export const Route = createFileRoute("/activity")({
   head: () => ({
@@ -37,15 +48,146 @@ function EventList({ events }: { events: ActivityEvent[] }) {
 }
 
 function ActivityPage() {
+  const [realEvents, setRealEvents] = useState<ActivityEvent[]>([]);
+  const [runs, setRuns] = useState<RunHistoryItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [hasSession, setHasSession] = useState<boolean | null>(null);
+  const [loadError, setLoadError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    let authEventReceived = false;
+    let requestId = 0;
+
+    async function loadHistory(session: import("@supabase/supabase-js").Session | null) {
+      const currentRequest = ++requestId;
+      if (!session) {
+        if (!active) return;
+        setHasSession(false);
+        setRuns([]);
+        setRealEvents([]);
+        setLoadError("سجّل الدخول باش تشوف سجلّ التشغيل الخاص بحسابك.");
+        setLoading(false);
+        return;
+      }
+
+      if (active) {
+        setHasSession(true);
+        setLoadError("");
+        setLoading(true);
+      }
+
+      try {
+        const [runResponse, logResponse] = await Promise.all([
+          supabase.from("workflow_runs")
+            .select("id,status,error,created_at,input,output")
+            .eq("user_id", session.user.id)
+            .order("created_at", { ascending: false })
+            .limit(20),
+          supabase.from("activity_logs")
+            .select("id,title,provider,created_at")
+            .eq("user_id", session.user.id)
+            .order("created_at", { ascending: false })
+            .limit(20),
+        ]);
+        if (runResponse.error) throw runResponse.error;
+        if (logResponse.error) throw logResponse.error;
+        if (!active || currentRequest !== requestId) return;
+
+        setRuns((runResponse.data ?? []) as RunHistoryItem[]);
+        setRealEvents((logResponse.data ?? []).map((event) => ({
+          id: event.id,
+          source: "real" as const,
+          title: event.title,
+          service: event.provider ?? undefined,
+          at: event.created_at,
+        })));
+      } catch (cause) {
+        if (active && currentRequest === requestId) {
+          setLoadError(cause instanceof Error ? cause.message : "تعذّر تحميل سجلّ التشغيل.");
+        }
+      } finally {
+        if (active && currentRequest === requestId) setLoading(false);
+      }
+    }
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      authEventReceived = true;
+      void loadHistory(nextSession);
+    });
+
+    async function restoreSession() {
+      try {
+        const { data, error: sessionError } = await supabase.auth.getSession();
+        if (sessionError) throw sessionError;
+        // An auth event may have delivered a newer session while getSession was pending.
+        if (!authEventReceived) void loadHistory(data.session);
+      } catch (cause) {
+        if (active && !authEventReceived) {
+          setLoadError(cause instanceof Error ? cause.message : "تعذّر التثبت من جلسة الدخول.");
+          setLoading(false);
+        }
+      }
+    }
+
+    void restoreSession();
+    return () => {
+      active = false;
+      listener.subscription.unsubscribe();
+    };
+  }, []);
+
   return (
     <>
       <PageHeader title="سجل النشاط" fr="Journal d'activité" />
+      {loadError && <p role="alert" className="mb-6 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{loadError}</p>}
+
       <section className="mb-8">
         <h2 className="mb-3 text-lg font-semibold">أحداث حقيقية</h2>
-        {realEvents.length === 0 ? (
-          <EmptyState title="لا توجد أحداث حقيقية بعد">ستظهر هنا بعد التحقق من أول تكامل.</EmptyState>
-        ) : <EventList events={realEvents} />}
+        {loading ? <p className="text-sm text-muted-foreground">جارٍ تحميل الأحداث الحقيقية…</p>
+          : hasSession === true && !loadError && realEvents.length === 0
+            ? <EmptyState title="لا توجد أحداث حقيقية بعد">ستظهر هنا بعد تنفيذ نشاط مسجّل.</EmptyState>
+            : hasSession === true && !loadError ? <EventList events={realEvents} /> : null}
       </section>
+
+      <section className="mb-8">
+        <h2 className="mb-3 text-lg font-semibold">سجل تشغيل المهام</h2>
+        {loading ? <p className="text-sm text-muted-foreground">جارٍ تحميل سجلّ المهام…</p>
+          : hasSession === true && !loadError && runs.length === 0
+            ? <EmptyState title="ما فماش عمليات مسجّلة">عمليات الفريق الحقيقية ستظهر هنا.</EmptyState>
+            : hasSession === true && !loadError
+              ? <ul className="space-y-3">
+                {runs.map((run) => {
+                  const prompt = typeof run.input?.prompt === "string" ? run.input.prompt : "مهمة دون وصف";
+                  const output = run.output ?? {};
+                  const stage = typeof output.failureStage === "string" ? output.failureStage : "";
+                  const detail = typeof output.detail === "string" ? output.detail : run.error;
+                  const incidentId = typeof output.incidentId === "string" ? output.incidentId : "";
+                  const agents = Array.isArray(output.agents) ? output.agents as { name?: string; result?: string }[] : [];
+                  return (
+                    <li key={run.id} className="rounded-xl border border-border bg-card p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-sm font-semibold">{run.status === "failed" ? "فشلت المهمة" : run.status === "completed" ? "اكتملت المهمة" : "المهمة قيد التنفيذ"}</p>
+                        <span className="text-xs text-muted-foreground" dir="ltr">{new Date(run.created_at).toLocaleString()}</span>
+                      </div>
+                      <p className="mt-2 whitespace-pre-wrap text-sm">{prompt}</p>
+                      {run.error && <p className="mt-2 text-sm text-destructive">الخطأ: {run.error}</p>}
+                      {stage && <p className="mt-1 text-sm">المرحلة التي فشلت: <strong>{stage}</strong></p>}
+                      {detail && detail !== run.error && <p className="mt-1 text-sm text-muted-foreground">التفاصيل: {detail}</p>}
+                      {incidentId && <p className="mt-1 text-xs text-muted-foreground" dir="ltr">Incident: {incidentId}</p>}
+                      {agents.length > 0 && <div className="mt-3 space-y-2 border-t border-border pt-3">
+                        {agents.map((agent, index) => <div key={agent.name ?? index}>
+                          <p className="text-xs font-semibold">{agent.name ?? `المرحلة ${index + 1}`}</p>
+                          <p className="mt-1 whitespace-pre-wrap text-sm text-muted-foreground">{agent.result}</p>
+                        </div>)}
+                      </div>}
+                    </li>
+                  );
+                })}
+              </ul>
+              : null}
+      </section>
+
       <section>
         <h2 className="mb-3 text-lg font-semibold">أحداث تجريبية محلية</h2>
         <Notice>هذه أمثلة ثابتة لعرض الشكل فقط، ولا تمثل أي عملية حقيقية.</Notice>
