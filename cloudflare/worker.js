@@ -106,6 +106,7 @@ export default{async fetch(request,env){
  const day=new Date().toISOString().slice(0,10);
  if(!env.USAGE_COUNTER)return json({error:"Usage protection is not configured. Please try again later."},503,origin);
  let reservation;
+ let reservedUsage=0;
  try{
   const counterId=env.USAGE_COUNTER.idFromName("orbit-forge-daily-limits");
   const counter=env.USAGE_COUNTER.get(counterId);
@@ -114,6 +115,7 @@ export default{async fetch(request,env){
   if(!counterResponse.ok||!counterResult||typeof counterResult.allowed!=="boolean")return json({error:"Usage protection is temporarily unavailable. Please try again later."},503,origin);
   if(!counterResult.allowed)return json({error:"The free daily safety limit has been reached. It resets at 00:00 UTC.",dailyLimit:DAILY_TASK_LIMIT,used:counterResult.used},429,origin);
   reservation=counterResult.token;
+  reservedUsage=counterResult.used;
  }catch{return json({error:"Usage protection is temporarily unavailable. Please try again later."},503,origin);}
  const finalizeReservation=async(operation)=>{
   if(!reservation)return;
@@ -149,6 +151,6 @@ export default{async fetch(request,env){
   const reviewer=await runAgent("Reviewer","Check the specialist answer. Return either 'مقبول' or at most 2 specific corrections. Do not restate the answer.", "Answer to review:\n"+specialist,2);
   let final;try{final=await runAgent("Coordinator","Produce the complete final answer for the user, once only. Use the Specialist answer and apply only necessary Reviewer corrections. Do not include stage names, plans, criteria, or repeated content.", "Specialist answer:\n"+specialist+"\nReviewer notes:\n"+reviewer,3);}catch{final=specialist;}
   await finalizeReservation("commit");
-  return json({success:true,engine:"Cloudflare Workers AI",model:MODEL,taskId:crypto.randomUUID(),agents:[{name:"Planner",result:planner},{name:"Specialist",result:specialist},{name:"Reviewer",result:reviewer},{name:"Coordinator",result:final}],final,usage:{agentCalls:4,maxOutputTokensPerAgent:MAX_OUTPUT_TOKENS,dailyTaskLimit:DAILY_TASK_LIMIT,dailyTasksUsed:globalUsed+1,freeAllocationGuard:"No Gemini, Manus, or paid external provider calls.",retryAttempts:retryCount}},200,origin);
+  return json({success:true,engine:"Cloudflare Workers AI",model:MODEL,taskId:crypto.randomUUID(),agents:[{name:"Planner",result:planner},{name:"Specialist",result:specialist},{name:"Reviewer",result:reviewer},{name:"Coordinator",result:final}],final,usage:{agentCalls:4,maxOutputTokensPerAgent:MAX_OUTPUT_TOKENS,dailyTaskLimit:DAILY_TASK_LIMIT,dailyTasksUsed:reservedUsage,freeAllocationGuard:"No Gemini, Manus, or paid external provider calls.",retryAttempts:retryCount}},200,origin);
  }catch(error){await finalizeReservation("release");const incidentId=crypto.randomUUID();console.error("AI workflow failed",{incidentId,message:String(error?.message||"unknown").slice(0,120)});return json({success:false,error:"The AI task could not be completed. Please try again later.",incidentId,usage:{dailyTaskLimit:DAILY_TASK_LIMIT}},502,origin);}
 }};
