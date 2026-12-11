@@ -2,7 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 import { ALLOWED_ORIGINS, corsHeadersFor, reply, validatePrompt } from "../_shared/http.ts";
-import { persistCompletedAgentTasks, toTaskRole } from "../_shared/agent-task-ledger.ts";
+import { persistAgentTaskLedger, persistCompletedAgentTasks, toTaskRole } from "../_shared/agent-task-ledger.ts";
 
 const WORKER_URL = "https://orbit-forge-ai.mohamedhedi2019partner.workers.dev/run";
 
@@ -18,30 +18,38 @@ async function persistFailedAgentTask(
   if (!role) return false;
   const now = new Date().toISOString();
   const diagnostic = safeAiDiagnostic(workerResult.aiDiagnostic);
-  const { data, error } = await admin.from("agent_tasks").insert({
+  const taskId = crypto.randomUUID();
+  const task = {
+    id: taskId,
     user_id: userId,
     workflow_run_id: runId,
+    parent_task_id: null,
     role,
     provider: "cloudflare_workers_ai",
     model: typeof workerResult.model === "string" ? workerResult.model.slice(0, 120) : null,
     status: "failed",
     attempt: diagnostic && typeof diagnostic.attempt === "number" ? diagnostic.attempt : 1,
     input: { workflow_run_id: runId },
+    output: null,
     error: diagnostic ?? { code: "agent_stage_failed" },
     created_at: now,
+    started_at: null,
     completed_at: now,
     updated_at: now,
-  }).select("id").single();
-  if (error || !data) return false;
-  const { error: eventError } = await admin.from("agent_task_events").insert([
-    { user_id: userId, task_id: data.id, event_type: "assigned", from_status: null, to_status: "queued", details: { role } },
-    { user_id: userId, task_id: data.id, event_type: "failed", from_status: "queued", to_status: "failed", details: diagnostic ?? { code: "agent_stage_failed" } },
-  ]);
-  if (eventError) {
-    await admin.from("agent_tasks").delete().eq("id", data.id);
-    return false;
-  }
-  return true;
+  };
+  const events = [
+    { user_id: userId, task_id: taskId, event_type: "assigned", from_status: null, to_status: "queued", details: { role } },
+    { user_id: userId, task_id: taskId, event_type: "failed", from_status: "queued", to_status: "failed", details: diagnostic ?? { code: "agent_stage_failed" } },
+  ];
+  return await persistAgentTaskLedger([task], events, {
+    persistLedger: async (tasks, taskEvents) => {
+      const { error } = await admin.rpc("persist_agent_task_ledger", {
+        p_tasks: tasks,
+        p_events: taskEvents,
+      });
+      return { error };
+    },
+  });
 }
 
 function safeAiDiagnostic(value: unknown): Record<string, unknown> | null {
@@ -282,10 +290,14 @@ Deno.serve(async (req: Request) => {
 
   const taskLedgerSaved = admin
     ? await persistCompletedAgentTasks(authData.user.id, run.id, workerResult, {
-        insertTasks: async (rows) => await admin.from("agent_tasks").insert(rows),
-        insertEvents: async (rows) => await admin.from("agent_task_events").insert(rows),
-        deleteTasks: async (ids) => await admin.from("agent_tasks").delete().in("id", ids),
-      }).catch(() => false)
+        persistLedger: async (tasks, taskEvents) => {
+          const { error } = await admin.rpc("persist_agent_task_ledger", {
+            p_tasks: tasks,
+            p_events: taskEvents,
+          });
+          return { error };
+        },
+      })
     : false;
 
   // Phone automation is intentionally disabled during normal AI task execution.
