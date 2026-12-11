@@ -11,6 +11,7 @@ export function IntegrationCard({ integration: i }: { integration: Integration }
         <div className="min-w-0">
           <h3 className="truncate font-semibold" dir="ltr">{i.name}</h3>
           <p className="mt-0.5 text-sm text-muted-foreground">{i.role}</p>
+          <p className="mt-2 text-sm leading-6">{i.connectionNote}</p>
         </div>
         <StatusBadge status={getStatus(i.id)} />
       </div>
