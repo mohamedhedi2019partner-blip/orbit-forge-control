@@ -1,6 +1,8 @@
+import { DurableObject } from "cloudflare:workers";
 const MODEL="@cf/zai-org/glm-4.7-flash";
 const DAILY_TASK_LIMIT=20,MAX_PROMPT_CHARS=3000,MAX_OUTPUT_TOKENS=768;
-const ALLOWED_ORIGINS=new Set(["https://orbit-forge-control.vercel.app","https://orbit-forge-control-qnfx267te-mohamedhedi2019partner-7493.vercel.app","https://orbit-forge-control-git-main-mohamedhedi2019partner-7493.vercel.app","https://id-preview--4cd48d14-ed04-4cac-adb0-92a19a3ad6f7.lovable.app"]);
+const ALLOWED_ORIGINS=new Set(["https://orbit-forge-control.vercel.app",  "https://orbit-forge-control-hgewt50bo-mohamedhedi2019partner-7493.vercel.app",
+"https://orbit-forge-control-qnfx267te-mohamedhedi2019partner-7493.vercel.app","https://orbit-forge-control-git-main-mohamedhedi2019partner-7493.vercel.app","https://id-preview--4cd48d14-ed04-4cac-adb0-92a19a3ad6f7.lovable.app"]);
 function json(data,status=200,origin=""){const headers={"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Vary":"Origin"};if(origin&&ALLOWED_ORIGINS.has(origin)){headers["Access-Control-Allow-Origin"]=origin;headers["Access-Control-Allow-Methods"]="POST, OPTIONS, GET";headers["Access-Control-Allow-Headers"]="Content-Type, Authorization";}return new Response(JSON.stringify(data),{status,headers});}
 export function extractText(value,depth=0){
  if(depth>12||value==null)return "";
@@ -30,6 +32,11 @@ export function cleanText(result){
   .replace(/[ \t]+/g," ").replace(/\r\n/g,"\n").trim();
  return s.split("\n").map(line=>line.trim()).filter(Boolean).join("\n").slice(0,5000);
 }
+export function parseUsageCounter(raw) {
+ if (raw === null || raw === undefined) return 0;
+ const value = Number(raw);
+ return Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
 export function looksCorrupt(s){
  if(!s||s.length<3)return true;
  const lines=s.split("\n").filter(Boolean),counts=new Map();
@@ -39,7 +46,49 @@ export function looksCorrupt(s){
  if(chars>240&&unique/chars<0.07)return true;
  return false;
 }
-export default{async fetch(request,env){
+export class UsageCounter extends DurableObject {
+ constructor(ctx,env){super(ctx,env);}
+ async fetch(request){
+  let body;try{body=await request.json();}catch{return new Response(JSON.stringify({error:"invalid_request"}),{status:400});}
+  const {operation,day,userId,token,globalLimit=20,userLimit=10}=body||{};
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(day||"")||typeof userId!=="string"||!userId||userId.length>128)return new Response(JSON.stringify({error:"invalid_request"}),{status:400});
+  const globalKey="global:"+day,userKey="user:"+day+":"+userId;
+  try{
+   const result=await this.ctx.storage.transaction(async tx=>{
+    if(operation==="reserve"){
+     const globalUsed=parseUsageCounter(await tx.get(globalKey));
+     const userUsed=parseUsageCounter(await tx.get(userKey));
+     if(globalUsed===null||userUsed===null)throw new Error("counter_corrupt");
+     if(globalUsed>=globalLimit||userUsed>=userLimit)return {allowed:false,used:userUsed};
+     const reservation=crypto.randomUUID();
+     await tx.put(globalKey,globalUsed+1);
+     await tx.put(userKey,userUsed+1);
+     await tx.put("reservation:"+reservation,{globalKey,userKey});
+     return {allowed:true,used:userUsed+1,token:reservation};
+    }
+    if(operation==="commit"||operation==="release"){
+     if(typeof token!=="string")throw new Error("invalid_token");
+     const reservation=await tx.get("reservation:"+token);
+     if(!reservation)return {ok:true,alreadyFinalized:true};
+     if(operation==="release"){
+      const g=parseUsageCounter(await tx.get(reservation.globalKey));
+      const u=parseUsageCounter(await tx.get(reservation.userKey));
+      if(g===null||u===null)throw new Error("counter_corrupt");
+      await tx.put(reservation.globalKey,Math.max(0,g-1));
+      await tx.put(reservation.userKey,Math.max(0,u-1));
+     }
+     await tx.delete("reservation:"+token);
+     return {ok:true};
+    }
+    throw new Error("invalid_operation");
+   });
+   return new Response(JSON.stringify(result),{status:200,headers:{"Content-Type":"application/json"}});
+  }catch(error){
+   return new Response(JSON.stringify({error:"counter_unavailable"}),{status:503,headers:{"Content-Type":"application/json"}});
+  }
+ }
+}
+export default{async fetch(request,env,ctx){
  const url=new URL(request.url),origin=request.headers.get("Origin")||"";
  if(request.method==="OPTIONS"){if(!ALLOWED_ORIGINS.has(origin))return new Response(null,{status:403});return new Response(null,{status:204,headers:{"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Methods":"POST, OPTIONS, GET","Access-Control-Allow-Headers":"Content-Type, Authorization","Access-Control-Max-Age":"86400","Vary":"Origin"}});}
  if(origin&&!ALLOWED_ORIGINS.has(origin))return json({error:"Origin not allowed"},403,origin);
@@ -50,12 +99,29 @@ export default{async fetch(request,env){
  const authResponse=await fetch(env.SUPABASE_URL+"/auth/v1/user",{headers:{"apikey":env.SUPABASE_ANON_KEY,"Authorization":authorization}});
  if(!authResponse.ok)return json({error:"Session expired or invalid. Sign in again."},401,origin);
  const user=await authResponse.json();if(!user?.id)return json({error:"Unable to verify account."},401,origin);
+ const contentLength=Number(request.headers.get("Content-Length")||"0");
+ if(Number.isFinite(contentLength)&&contentLength>12000)return json({error:"Request body is too large."},413,origin);
  let body;try{body=await request.json();}catch{return json({error:"Invalid JSON body."},400,origin);}
  const prompt=typeof body?.prompt==="string"?body.prompt.trim():"";
  if(!prompt||prompt.length>MAX_PROMPT_CHARS)return json({error:"Task must contain 1 to "+MAX_PROMPT_CHARS+" characters."},400,origin);
- const day=new Date().toISOString().slice(0,10),usageKey="orbit-forge-ai:daily:"+day,userUsageKey=usageKey+":user:"+user.id,globalUsed=Number(await env.USAGE_KV.get(usageKey)||"0"),userUsed=Number(await env.USAGE_KV.get(userUsageKey)||"0");
- if(globalUsed>=DAILY_TASK_LIMIT||userUsed>=10)return json({error:"The free daily safety limit has been reached. It resets at 00:00 UTC.",dailyLimit:DAILY_TASK_LIMIT,used:userUsed},429,origin);
- 
+ const day=new Date().toISOString().slice(0,10);
+ if(!ctx?.exports?.UsageCounter)return json({error:"Usage protection is not configured. Please try again later."},503,origin);
+ let reservation;
+ let reservedUsage=0;
+ try{
+  const counterId=ctx.exports.UsageCounter.idFromName("orbit-forge-daily-limits");
+  const counter=ctx.exports.UsageCounter.get(counterId);
+  const counterResponse=await counter.fetch("https://usage-counter/reserve",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({operation:"reserve",day,userId:user.id,globalLimit:DAILY_TASK_LIMIT,userLimit:10})});
+  const counterResult=await counterResponse.json();
+  if(!counterResponse.ok||!counterResult||typeof counterResult.allowed!=="boolean")return json({error:"Usage protection is temporarily unavailable. Please try again later."},503,origin);
+  if(!counterResult.allowed)return json({error:"The free daily safety limit has been reached. It resets at 00:00 UTC.",dailyLimit:DAILY_TASK_LIMIT,used:counterResult.used},429,origin);
+  reservation=counterResult.token;
+  reservedUsage=counterResult.used;
+ }catch{return json({error:"Usage protection is temporarily unavailable. Please try again later."},503,origin);}
+ const finalizeReservation=async(operation)=>{
+  if(!reservation)return;
+  try{const id=ctx.exports.UsageCounter.idFromName("orbit-forge-daily-limits");await ctx.exports.UsageCounter.get(id).fetch("https://usage-counter/"+operation,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({operation,day,userId:user.id,token:reservation})});}catch(error){console.error("Usage reservation finalization failed",String(error?.message||error).slice(0,100));}
+ };
  let retryCount=0;
  const runAgent=async(name,instruction,context,minChars=12)=>{
   let lastError;
@@ -85,7 +151,7 @@ export default{async fetch(request,env){
   const specialist=await runAgent("Specialist","Do the task and provide the actual requested answer in complete sentences. Do not describe the plan or your role.",planner,12);
   const reviewer=await runAgent("Reviewer","Check the specialist answer. Return either 'مقبول' or at most 2 specific corrections. Do not restate the answer.", "Answer to review:\n"+specialist,2);
   let final;try{final=await runAgent("Coordinator","Produce the complete final answer for the user, once only. Use the Specialist answer and apply only necessary Reviewer corrections. Do not include stage names, plans, criteria, or repeated content.", "Specialist answer:\n"+specialist+"\nReviewer notes:\n"+reviewer,3);}catch{final=specialist;}
-  await env.USAGE_KV.put(usageKey,String(globalUsed+1),{expirationTtl:172800});await env.USAGE_KV.put(userUsageKey,String(userUsed+1),{expirationTtl:172800});
-  return json({success:true,engine:"Cloudflare Workers AI",model:MODEL,taskId:crypto.randomUUID(),agents:[{name:"Planner",result:planner},{name:"Specialist",result:specialist},{name:"Reviewer",result:reviewer},{name:"Coordinator",result:final}],final,usage:{agentCalls:4,maxOutputTokensPerAgent:MAX_OUTPUT_TOKENS,dailyTaskLimit:DAILY_TASK_LIMIT,dailyTasksUsed:globalUsed+1,freeAllocationGuard:"No Gemini, Manus, or paid external provider calls.",retryAttempts:retryCount}},200,origin);
- }catch(error){const detail=String(error?.message||error||"Unknown error").replace(/Bearer\s+\S+/gi,"Bearer [REDACTED]").replace(/(api[_-]?key|token|secret)\s*[:=]\s*[^\s,;]+/gi,"$1=[REDACTED]").slice(0,300);return json({success:false,error:detail,detail,usage:{dailyTasksUsed:globalUsed,dailyTaskLimit:DAILY_TASK_LIMIT}},502,origin);}
+  await finalizeReservation("commit");
+  return json({success:true,engine:"Cloudflare Workers AI",model:MODEL,taskId:crypto.randomUUID(),agents:[{name:"Planner",result:planner},{name:"Specialist",result:specialist},{name:"Reviewer",result:reviewer},{name:"Coordinator",result:final}],final,usage:{agentCalls:4,maxOutputTokensPerAgent:MAX_OUTPUT_TOKENS,dailyTaskLimit:DAILY_TASK_LIMIT,dailyTasksUsed:reservedUsage,freeAllocationGuard:"No Gemini, Manus, or paid external provider calls.",retryAttempts:retryCount}},200,origin);
+ }catch(error){await finalizeReservation("release");const incidentId=crypto.randomUUID();console.error("AI workflow failed",{incidentId,message:String(error?.message||"unknown").slice(0,120)});return json({success:false,error:"The AI task could not be completed. Please try again later.",incidentId,usage:{dailyTaskLimit:DAILY_TASK_LIMIT}},502,origin);}
 }};
