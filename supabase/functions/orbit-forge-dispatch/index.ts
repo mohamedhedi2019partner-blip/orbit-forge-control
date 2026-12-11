@@ -248,6 +248,7 @@ Deno.serve(async (req: Request) => {
     return reply(502, {
       error: "ai_worker_unavailable",
       run_id: run.id,
+      task_ledger_saved: false,
       message: "The task was saved, but the AI worker could not be reached.",
     }, origin);
   }
