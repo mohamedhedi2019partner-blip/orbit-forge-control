@@ -39,6 +39,10 @@ export function looksCorrupt(s){
  if(chars>240&&unique/chars<0.07)return true;
  return false;
 }
+export function isUsableAgentOutput(text,minChars=3){
+ return typeof text==="string" && text.trim().length>=minChars && !looksCorrupt(text);
+}
+
 export default{async fetch(request,env){
  const url=new URL(request.url),origin=request.headers.get("Origin")||"";
  if(request.method==="OPTIONS"){if(!ALLOWED_ORIGINS.has(origin))return new Response(null,{status:403});return new Response(null,{status:204,headers:{"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Methods":"POST, OPTIONS, GET","Access-Control-Allow-Headers":"Content-Type, Authorization","Access-Control-Max-Age":"86400","Vary":"Origin"}});}
@@ -72,7 +76,7 @@ export default{async fetch(request,env){
      top_p:0.85
     });
     const text=cleanText(result);
-    if(text.length<minChars||looksCorrupt(text))throw new Error(name+" returned empty, repetitive, or malformed text.");
+    if(!isUsableAgentOutput(text,minChars))throw new Error(name+" returned empty, repetitive, or malformed text.");
     if(attempt>0)retryCount++;
     return text;
    }catch(error){lastError=error;}
@@ -82,7 +86,7 @@ export default{async fetch(request,env){
 
  try{
   const planner=await runAgent("Planner","Give a plan in at most 3 short bullet points. Do not write generic success criteria.", "",20);
-  const specialist=await runAgent("Specialist","Do the task and provide the actual requested answer in complete sentences. Do not describe the plan or your role.",planner,12);
+  const specialist=await runAgent("Specialist","Do the task and provide the actual requested answer in complete sentences. Do not describe the plan or your role.",planner,3);
   const reviewer=await runAgent("Reviewer","Check the specialist answer. Return either 'مقبول' or at most 2 specific corrections. Do not restate the answer.", "Answer to review:\n"+specialist,2);
   let final;try{final=await runAgent("Coordinator","Produce the complete final answer for the user, once only. Use the Specialist answer and apply only necessary Reviewer corrections. Do not include stage names, plans, criteria, or repeated content.", "Specialist answer:\n"+specialist+"\nReviewer notes:\n"+reviewer,3);}catch{final=specialist;}
   await env.USAGE_KV.put(usageKey,String(globalUsed+1),{expirationTtl:172800});await env.USAGE_KV.put(userUsageKey,String(userUsed+1),{expirationTtl:172800});
