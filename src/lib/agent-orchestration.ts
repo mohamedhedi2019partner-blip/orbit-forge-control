@@ -1,0 +1,117 @@
+export const AGENT_ROLES = ["planner", "specialist", "reviewer", "coordinator"] as const;
+export type AgentRole = (typeof AGENT_ROLES)[number];
+
+export const AGENT_PROVIDERS = ["cloudflare_workers_ai", "claude", "manus"] as const;
+export type AgentProvider = (typeof AGENT_PROVIDERS)[number];
+
+export type AgentTaskStatus =
+  | "queued"
+  | "in_progress"
+  | "awaiting_approval"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+export interface AgentAssignment {
+  role: AgentRole;
+  provider: AgentProvider;
+  model: string | null;
+}
+
+export interface ProviderAvailability {
+  id: AgentProvider;
+  enabled: boolean;
+  configured: boolean;
+  requiresExplicitApproval: boolean;
+  note: string;
+}
+
+/**
+ * This registry reports only integrations that are actually usable by the
+ * application. A connected ChatGPT account is not an application provider.
+ * Never enable a provider merely because its name appears in configuration.
+ */
+export const PROVIDER_AVAILABILITY: Record<AgentProvider, ProviderAvailability> = {
+  cloudflare_workers_ai: {
+    id: "cloudflare_workers_ai",
+    enabled: true,
+    configured: true,
+    requiresExplicitApproval: false,
+    note: "Current verified provider. The four workflow roles still share one model.",
+  },
+  claude: {
+    id: "claude",
+    enabled: false,
+    configured: false,
+    requiresExplicitApproval: true,
+    note: "No Claude API credential or application connection is configured.",
+  },
+  manus: {
+    id: "manus",
+    enabled: false,
+    configured: false,
+    requiresExplicitApproval: true,
+    note: "No Manus API connection is configured; task creation may consume credits.",
+  },
+};
+
+const ALLOWED_TRANSITIONS: Record<AgentTaskStatus, readonly AgentTaskStatus[]> = {
+  queued: ["in_progress", "cancelled"],
+  in_progress: ["awaiting_approval", "completed", "failed", "cancelled"],
+  awaiting_approval: ["queued", "cancelled"],
+  completed: [],
+  failed: ["queued", "cancelled"],
+  cancelled: [],
+};
+
+export function canTransitionTask(
+  current: AgentTaskStatus,
+  next: AgentTaskStatus,
+): boolean {
+  return ALLOWED_TRANSITIONS[current].includes(next);
+}
+
+export function transitionTask(
+  current: AgentTaskStatus,
+  next: AgentTaskStatus,
+): AgentTaskStatus {
+  if (!canTransitionTask(current, next)) {
+    throw new Error(`Invalid agent task transition: ${current} -> ${next}`);
+  }
+  return next;
+}
+
+/**
+ * Provider selection fails closed. There is deliberately no automatic
+ * fallback to a paid provider and no silent substitution of one provider
+ * for another.
+ */
+export function getRunnableProvider(provider: AgentProvider): ProviderAvailability {
+  const availability = PROVIDER_AVAILABILITY[provider];
+  if (!availability.enabled || !availability.configured) {
+    throw new Error(`Provider is not configured: ${provider}`);
+  }
+  return availability;
+}
+
+export function getWorkflowProviderMode(
+  assignments: readonly AgentAssignment[],
+): "multi_provider" | "single_provider" | "unconfigured" {
+  const runnableProviders = new Set<AgentProvider>();
+  for (const assignment of assignments) {
+    const availability = PROVIDER_AVAILABILITY[assignment.provider];
+    if (availability.enabled && availability.configured) {
+      runnableProviders.add(assignment.provider);
+    }
+  }
+  if (runnableProviders.size === 0) return "unconfigured";
+  return runnableProviders.size > 1 ? "multi_provider" : "single_provider";
+}
+
+export function createDefaultAgentAssignments(): AgentAssignment[] {
+  return AGENT_ROLES.map((role) => ({
+    role,
+    provider: "cloudflare_workers_ai",
+    model: "@cf/zai-org/glm-4.7-flash",
+  }));
+}
