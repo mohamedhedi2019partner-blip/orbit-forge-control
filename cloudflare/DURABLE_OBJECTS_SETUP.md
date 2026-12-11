@@ -1,17 +1,35 @@
-# Durable Object usage counter setup
+# Durable Object usage counter activation
 
-The Worker now expects a Durable Object namespace binding named `USAGE_COUNTER` and exports the class `UsageCounter`.
+The Worker exports `UsageCounter` as a SQLite-backed Durable Object and accesses it through `ctx.exports.UsageCounter`. This avoids a pre-created external namespace binding.
 
-Before deploying this Worker version, configure Cloudflare:
+## What is prepared
 
-1. Create a SQLite-backed Durable Object namespace for class `UsageCounter`.
-2. Add a Worker binding named `USAGE_COUNTER` pointing to that namespace.
-3. Add a Durable Object migration that registers `UsageCounter` as a new SQLite class (for example, migration tag `v1`).
-4. Deploy the Worker code and migration together, then verify the binding is available.
-5. Run concurrent reservation tests and confirm the global daily limit (20) and per-user daily limit (10).
+- The Worker source imports `DurableObject` from `cloudflare:workers`.
+- `UsageCounter` extends `DurableObject` and uses transactional storage.
+- The version metadata declares:
+  ```json
+  {
+    "compatibility_flags": ["enable_ctx_exports"],
+    "exports": {
+      "UsageCounter": {
+        "type": "durable-object",
+        "storage": "sqlite"
+      }
+    }
+  }
+  ```
+- Cloudflare Worker version 20 has been uploaded without deployment. Existing AI, Supabase, and KV bindings were retained.
 
-Important:
-- Do not deploy the Worker before the binding and migration exist. The code intentionally fails closed with HTTP 503 if the binding is missing.
-- Existing KV counters are no longer used by the updated code; historical counts are not migrated automatically. The new counter starts from zero on its first daily key.
-- This setup is not active until Cloudflare configuration and deployment are completed.
-- No Cloudflare dashboard setting or production deployment was changed by this code-only update.
+## Activation
+
+Cloudflare provisions the SQLite-backed Durable Object namespace on the first deployment of the version declaring this export. The version is currently uploaded but not deployed, so the namespace is not active yet.
+
+Before activation:
+1. Review the Draft PR and the uploaded version.
+2. Approve deployment of Worker version 20.
+3. After deployment, verify `/health` and run a controlled, non-paid counter check.
+4. Only then consider the usage counter active.
+
+Do not add a separate `USAGE_COUNTER` binding: the Worker uses `ctx.exports.UsageCounter`.
+
+No production deployment or Supabase Edge Function deployment has been performed as part of this preparation.
