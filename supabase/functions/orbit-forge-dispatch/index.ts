@@ -2,31 +2,11 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 import { ALLOWED_ORIGINS, corsHeadersFor, reply, validatePrompt } from "../_shared/http.ts";
-import { buildCompletedAgentLedger, toTaskRole } from "../_shared/agent-task-ledger.ts";
+import { persistCompletedAgentTasks, toTaskRole } from "../_shared/agent-task-ledger.ts";
 
 const WORKER_URL = "https://orbit-forge-ai.mohamedhedi2019partner.workers.dev/run";
 
 type AdminClient = ReturnType<typeof createClient<any>>;
-
-async function persistCompletedAgentTasks(
-  admin: AdminClient,
-  userId: string,
-  runId: string,
-  workerResult: Record<string, unknown>,
-): Promise<boolean> {
-  const payload = buildCompletedAgentLedger(userId, runId, workerResult);
-  if (!payload) return false;
-
-  const { error: taskError } = await admin.from("agent_tasks").insert(payload.tasks);
-  if (taskError) return false;
-
-  const { error: eventError } = await admin.from("agent_task_events").insert(payload.events);
-  if (eventError) {
-    await admin.from("agent_tasks").delete().in("id", payload.tasks.map((task) => task.id));
-    return false;
-  }
-  return true;
-}
 
 async function persistFailedAgentTask(
   admin: AdminClient,
@@ -301,7 +281,11 @@ Deno.serve(async (req: Request) => {
   });
 
   const taskLedgerSaved = admin
-    ? await persistCompletedAgentTasks(admin, authData.user.id, run.id, workerResult).catch(() => false)
+    ? await persistCompletedAgentTasks(authData.user.id, run.id, workerResult, {
+        insertTasks: async (rows) => await admin.from("agent_tasks").insert(rows),
+        insertEvents: async (rows) => await admin.from("agent_task_events").insert(rows),
+        deleteTasks: async (ids) => await admin.from("agent_tasks").delete().in("id", ids),
+      }).catch(() => false)
     : false;
 
   // Phone automation is intentionally disabled during normal AI task execution.
