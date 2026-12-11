@@ -18,21 +18,31 @@ export interface AgentAssignment {
   model: string | null;
 }
 
+export type JsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | JsonValue[]
+  | { [key: string]: JsonValue };
+
 export interface AgentTaskRecord {
   id: string;
-  runId: string;
+  userId: string;
+  workflowRunId: string | null;
   parentTaskId: string | null;
   role: AgentRole;
   provider: AgentProvider;
   model: string | null;
   status: AgentTaskStatus;
   attempt: number;
-  input: string;
-  output: string | null;
-  errorCode: string | null;
+  input: { [key: string]: JsonValue };
+  output: JsonValue | null;
+  error: { [key: string]: JsonValue } | null;
   createdAt: string;
   startedAt: string | null;
   completedAt: string | null;
+  updatedAt: string;
 }
 
 export interface AgentExecutionRequest {
@@ -141,10 +151,11 @@ export function getRunnableProvider(provider: AgentProvider): ProviderAvailabili
 
 export function getWorkflowProviderMode(
   assignments: readonly AgentAssignment[],
+  availabilityByProvider: Readonly<Record<AgentProvider, ProviderAvailability>> = PROVIDER_AVAILABILITY,
 ): "multi_provider" | "single_provider" | "unconfigured" {
   const runnableProviders = new Set<AgentProvider>();
   for (const assignment of assignments) {
-    const availability = PROVIDER_AVAILABILITY[assignment.provider];
+    const availability = availabilityByProvider[assignment.provider];
     if (availability.enabled && availability.configured) {
       runnableProviders.add(assignment.provider);
     }
