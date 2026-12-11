@@ -27,7 +27,7 @@ export function extractText(value,depth=0){
 export function cleanText(result){
  let s=extractText(result)
   .replace(/[\u200B-\u200D\uFEFF]/g,"")
-  .replace(/\\n/g,"\n").replace(/\\r/g,"\r").replace(/\\t/g," ")
+  .replace(/\n/g,"\n").replace(/\\r/g,"\r").replace(/\\t/g," ")
   .replace(/\\\\([*_#>])/g,"$1").replace(/\*\*/g,"").replace(/\*/g,"")
   .replace(/[ \t]+/g," ").replace(/\r\n/g,"\n").trim();
  return s.split("\n").map(line=>line.trim()).filter(Boolean).join("\n").slice(0,5000);
@@ -38,13 +38,13 @@ export function parseUsageCounter(raw) {
  return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 export function isReviewApproved(s){
- return /^\\s*(?:ACCEPTED\\b|مقبول(?:\\s|$|[،.!؟:]))/i.test(String(s||""));
+ return /^\s*(?:ACCEPTED\b|مقبول(?:\s|$|[،.!؟:]))/i.test(String(s||""));
 }
 export function looksCorrupt(s){
  if(!s||s.trim().length<3)return true;
  const normalized=s.toLowerCase().replace(/[\u200B-\u200D\uFEFF]/g,"").trim();
  if(/(?:user task:|role instruction:|strict output rules:|context from earlier stages:|success criteria:)/i.test(normalized))return true;
- if(/(?:^|\\n)\\s*(?:أنا\\s+دور\\s+(?:المخطط|المتخصص|المراجع|المنسق)|(?:planner|specialist|reviewer|coordinator)\\s*[:：])/i.test(normalized))return true;
+ if(/(?:^|\n)\s*(?:أنا\s+دور\s+(?:المخطط|المتخصص|المراجع|المنسق)|(?:planner|specialist|reviewer|coordinator)\s*[:：])/i.test(normalized))return true;
  const lines=normalized.split("\n").map(line=>line.replace(/^[-*•\d.)\s]+/,"").replace(/[.!؟?،,:;]+$/,"").trim()).filter(line=>line.length>12);
  const counts=new Map();
  for(const line of lines)counts.set(line,(counts.get(line)||0)+1);
