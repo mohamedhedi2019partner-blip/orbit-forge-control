@@ -163,6 +163,10 @@ function ActivityPage() {
                   const stage = typeof output.failureStage === "string" ? output.failureStage : "";
                   const detail = typeof output.detail === "string" ? output.detail : run.error;
                   const incidentId = typeof output.incidentId === "string" ? output.incidentId : "";
+                  const rawDiagnostic = output.aiDiagnostic;
+                  const diagnostic = rawDiagnostic && typeof rawDiagnostic === "object" && !Array.isArray(rawDiagnostic)
+                    ? rawDiagnostic as { agent?: string; attempt?: number; errorName?: string; message?: string; status?: number; code?: string; requestId?: string }
+                    : null;
                   const agents = Array.isArray(output.agents) ? output.agents as { name?: string; result?: string }[] : [];
                   return (
                     <li key={run.id} className="rounded-xl border border-border bg-card p-4">
@@ -175,6 +179,15 @@ function ActivityPage() {
                       {stage && <p className="mt-1 text-sm">المرحلة التي فشلت: <strong>{stage}</strong></p>}
                       {detail && detail !== run.error && <p className="mt-1 text-sm text-muted-foreground">التفاصيل: {detail}</p>}
                       {incidentId && <p className="mt-1 text-xs text-muted-foreground" dir="ltr">Incident: {incidentId}</p>}
+                      {diagnostic && <div className="mt-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
+                        <p className="text-sm font-semibold">تشخيص خطأ الذكاء الاصطناعي</p>
+                        {diagnostic.agent && <p className="mt-1 text-sm">المرحلة: <strong>{diagnostic.agent}</strong></p>}
+                        {diagnostic.errorName && <p className="text-sm">نوع الخطأ: {diagnostic.errorName}</p>}
+                        {diagnostic.message && <p className="mt-1 break-words text-sm">{diagnostic.message}</p>}
+                        {(diagnostic.status || diagnostic.code) && <p className="mt-1 text-xs text-muted-foreground" dir="ltr">{diagnostic.status ? `HTTP ${diagnostic.status}` : ""}{diagnostic.status && diagnostic.code ? " · " : ""}{diagnostic.code ?? ""}</p>}
+                        {diagnostic.attempt && <p className="text-xs text-muted-foreground">المحاولة: {diagnostic.attempt}</p>}
+                        {diagnostic.requestId && <p className="break-all text-xs text-muted-foreground" dir="ltr">Request ID: {diagnostic.requestId}</p>}
+                      </div>}
                       {agents.length > 0 && <div className="mt-3 space-y-2 border-t border-border pt-3">
                         {agents.map((agent, index) => <div key={agent.name ?? index}>
                           <p className="text-xs font-semibold">{agent.name ?? `المرحلة ${index + 1}`}</p>

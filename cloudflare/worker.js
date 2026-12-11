@@ -160,9 +160,10 @@ export default{async fetch(request,env,ctx){
   try{const id=ctx.exports.UsageCounter.idFromName("orbit-forge-daily-limits");await ctx.exports.UsageCounter.get(id).fetch("https://usage-counter/"+operation,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({operation,day,userId:user.id,token:reservation})});}catch(error){console.error("Usage reservation finalization failed",String(error?.message||error).slice(0,100));}
  };
  let retryCount=0;
- let lastAiDiagnostic=null;
+ let failureAiDiagnostic=null;
  const runAgent=async(name,instruction,context,minChars=12)=>{
   let lastError;
+  let lastAiDiagnostic=null;
   for(let attempt=0;attempt<2;attempt++){
    try{
     if(attempt>0)retryCount++;
@@ -184,6 +185,7 @@ export default{async fetch(request,env,ctx){
     lastAiDiagnostic=getAiErrorDiagnostic(error,name,attempt+1);
    }
   }
+  failureAiDiagnostic=lastAiDiagnostic;
   throw new Error(name+" failed after one retry: "+String(lastError?.message||lastError||"invalid model output").slice(0,180));
  };
 
@@ -199,5 +201,5 @@ export default{async fetch(request,env,ctx){
   const final=await runAgent("Coordinator","Produce the complete final answer for the user, once only. Use the Specialist answer and apply only necessary Reviewer corrections. Do not include stage names, plans, criteria, or repeated content.", "Original user task:\n"+prompt+"\n\nSpecialist answer:\n"+specialist+"\nReviewer verdict:\n"+reviewer,3);
   await finalizeReservation("commit");
   return json({success:true,engine:"Cloudflare Workers AI",model:MODEL,taskId:crypto.randomUUID(),agents:[{name:"Planner",result:planner},{name:"Specialist",result:specialist},{name:"Reviewer",result:reviewer},{name:"Coordinator",result:final}],final,usage:{agentCalls:4,maxOutputTokensPerAgent:MAX_OUTPUT_TOKENS,dailyTaskLimit:DAILY_TASK_LIMIT,dailyTasksUsed:reservedUsage,freeAllocationGuard:"No Gemini, Manus, or paid external provider calls.",retryAttempts:retryCount}},200,origin);
- }catch(error){await finalizeReservation("release");const incidentId=crypto.randomUUID();const failure=getWorkflowFailure(error,failureStage,lastAiDiagnostic);console.error("AI workflow failed",{incidentId,...failure});return json({success:false,error:"The AI task could not be completed.",incidentId,...failure,usage:{dailyTaskLimit:DAILY_TASK_LIMIT,dailyTasksUsed:0,retryAttempts:retryCount}},502,origin);}
+ }catch(error){await finalizeReservation("release");const incidentId=crypto.randomUUID();const failure=getWorkflowFailure(error,failureStage,failureAiDiagnostic);console.error("AI workflow failed",{incidentId,...failure});return json({success:false,error:"The AI task could not be completed.",incidentId,...failure,usage:{dailyTaskLimit:DAILY_TASK_LIMIT,dailyTasksUsed:0,retryAttempts:retryCount}},502,origin);}
 }};

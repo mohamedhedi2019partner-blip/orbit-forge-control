@@ -62,6 +62,15 @@ describe("Cloudflare Worker output validation", () => {
     });
   });
 
+  it("keeps the diagnostic associated with the final failing stage only", () => {
+    const firstStageDiagnostic = getAiErrorDiagnostic({ message: "temporary error" }, "Planner", 1);
+    const laterStageDiagnostic = getAiErrorDiagnostic({ message: "provider unavailable", status: 503 }, "Specialist", 2);
+    expect(getWorkflowFailure(new Error("Specialist failed"), "Specialist", laterStageDiagnostic).aiDiagnostic).toMatchObject({
+      agent: "Specialist", attempt: 2, status: 503, message: "provider unavailable",
+    });
+    expect(firstStageDiagnostic.agent).toBe("Planner");
+  });
+
   it("adds AI diagnostics to the workflow failure only when available", () => {
     const diagnostic = getAiErrorDiagnostic({ message: "upstream timeout" }, "Planner", 1);
     expect(getWorkflowFailure(new Error("Planner failed"), "Planner", diagnostic)).toMatchObject({
