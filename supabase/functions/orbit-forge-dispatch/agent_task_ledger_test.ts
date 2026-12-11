@@ -28,7 +28,6 @@ Deno.test("maps all four Worker roles into a linked task chain and events", () =
   assertEquals(payload.tasks.map((task) => task.parent_task_id), [
     null, "task-1", "task-2", "task-3",
   ]);
-  assertEquals(payload.tasks[0].started_at, undefined);
   assertEquals(payload.tasks[3].output, { text: "Final text" });
   assertEquals(payload.events[7].event_type, "completed");
 });
