@@ -1,3 +1,4 @@
+import { DurableObject } from "cloudflare:workers";
 const MODEL="@cf/zai-org/glm-4.7-flash";
 const DAILY_TASK_LIMIT=20,MAX_PROMPT_CHARS=3000,MAX_OUTPUT_TOKENS=768;
 const ALLOWED_ORIGINS=new Set(["https://orbit-forge-control.vercel.app",  "https://orbit-forge-control-hgewt50bo-mohamedhedi2019partner-7493.vercel.app",
@@ -45,15 +46,15 @@ export function looksCorrupt(s){
  if(chars>240&&unique/chars<0.07)return true;
  return false;
 }
-export class UsageCounter {
- constructor(state){this.state=state;}
+export class UsageCounter extends DurableObject {
+ constructor(ctx,env){super(ctx,env);}
  async fetch(request){
   let body;try{body=await request.json();}catch{return new Response(JSON.stringify({error:"invalid_request"}),{status:400});}
   const {operation,day,userId,token,globalLimit=20,userLimit=10}=body||{};
   if(!/^\d{4}-\d{2}-\d{2}$/.test(day||"")||typeof userId!=="string"||!userId||userId.length>128)return new Response(JSON.stringify({error:"invalid_request"}),{status:400});
   const globalKey="global:"+day,userKey="user:"+day+":"+userId;
   try{
-   const result=await this.state.storage.transaction(async tx=>{
+   const result=await this.ctx.storage.transaction(async tx=>{
     if(operation==="reserve"){
      const globalUsed=parseUsageCounter(await tx.get(globalKey));
      const userUsed=parseUsageCounter(await tx.get(userKey));
@@ -87,7 +88,7 @@ export class UsageCounter {
   }
  }
 }
-export default{async fetch(request,env){
+export default{async fetch(request,env,ctx){
  const url=new URL(request.url),origin=request.headers.get("Origin")||"";
  if(request.method==="OPTIONS"){if(!ALLOWED_ORIGINS.has(origin))return new Response(null,{status:403});return new Response(null,{status:204,headers:{"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Methods":"POST, OPTIONS, GET","Access-Control-Allow-Headers":"Content-Type, Authorization","Access-Control-Max-Age":"86400","Vary":"Origin"}});}
  if(origin&&!ALLOWED_ORIGINS.has(origin))return json({error:"Origin not allowed"},403,origin);
@@ -104,12 +105,12 @@ export default{async fetch(request,env){
  const prompt=typeof body?.prompt==="string"?body.prompt.trim():"";
  if(!prompt||prompt.length>MAX_PROMPT_CHARS)return json({error:"Task must contain 1 to "+MAX_PROMPT_CHARS+" characters."},400,origin);
  const day=new Date().toISOString().slice(0,10);
- if(!env.USAGE_COUNTER)return json({error:"Usage protection is not configured. Please try again later."},503,origin);
+ if(!ctx?.exports?.UsageCounter)return json({error:"Usage protection is not configured. Please try again later."},503,origin);
  let reservation;
  let reservedUsage=0;
  try{
-  const counterId=env.USAGE_COUNTER.idFromName("orbit-forge-daily-limits");
-  const counter=env.USAGE_COUNTER.get(counterId);
+  const counterId=ctx.exports.UsageCounter.idFromName("orbit-forge-daily-limits");
+  const counter=ctx.exports.UsageCounter.get(counterId);
   const counterResponse=await counter.fetch("https://usage-counter/reserve",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({operation:"reserve",day,userId:user.id,globalLimit:DAILY_TASK_LIMIT,userLimit:10})});
   const counterResult=await counterResponse.json();
   if(!counterResponse.ok||!counterResult||typeof counterResult.allowed!=="boolean")return json({error:"Usage protection is temporarily unavailable. Please try again later."},503,origin);
@@ -119,7 +120,7 @@ export default{async fetch(request,env){
  }catch{return json({error:"Usage protection is temporarily unavailable. Please try again later."},503,origin);}
  const finalizeReservation=async(operation)=>{
   if(!reservation)return;
-  try{const id=env.USAGE_COUNTER.idFromName("orbit-forge-daily-limits");await env.USAGE_COUNTER.get(id).fetch("https://usage-counter/"+operation,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({operation,day,userId:user.id,token:reservation})});}catch(error){console.error("Usage reservation finalization failed",String(error?.message||error).slice(0,100));}
+  try{const id=ctx.exports.UsageCounter.idFromName("orbit-forge-daily-limits");await ctx.exports.UsageCounter.get(id).fetch("https://usage-counter/"+operation,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({operation,day,userId:user.id,token:reservation})});}catch(error){console.error("Usage reservation finalization failed",String(error?.message||error).slice(0,100));}
  };
  let retryCount=0;
  const runAgent=async(name,instruction,context,minChars=12)=>{
