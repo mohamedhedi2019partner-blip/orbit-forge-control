@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 // @ts-ignore Cloudflare Worker module is plain JavaScript.
-import { cleanText, extractText, looksCorrupt } from "../../cloudflare/worker.js";
+import { cleanText, extractText, looksCorrupt, parseUsageCounter } from "../../cloudflare/worker.js";
 
 describe("Cloudflare Worker output validation", () => {
   it("extracts the documented response field", () => {
@@ -27,4 +27,18 @@ describe("Cloudflare Worker output validation", () => {
     expect(looksCorrupt("")).toBe(true);
     expect(looksCorrupt("نعم")).toBe(false);
   });
+  it("treats missing usage counters as zero", () => {
+    expect(parseUsageCounter(null)).toBe(0);
+  });
+
+  it("rejects corrupt, negative, and unsafe usage counters", () => {
+    expect(parseUsageCounter("NaN")).toBe(null);
+    expect(parseUsageCounter("-1")).toBe(null);
+    expect(parseUsageCounter("9007199254740992")).toBe(null);
+  });
+
+  it("accepts valid usage counters", () => {
+    expect(parseUsageCounter("19")).toBe(19);
+  });
+
 });
