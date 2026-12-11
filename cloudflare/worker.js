@@ -84,6 +84,25 @@ export function getCorruptionReason(s){
  return null;
 }
 export function looksCorrupt(s){return getCorruptionReason(s)!==null;}
+export function inspectResponseShape(result){
+ const choice=Array.isArray(result?.choices)?result.choices[0]:undefined;
+ const message=choice?.message;
+ const delta=choice?.delta;
+ const content=message?.content??delta?.content;
+ const contentBlocks=Array.isArray(content)?content:[];
+ return {
+  choiceCount:Array.isArray(result?.choices)?result.choices.length:0,
+  choiceKeys:choice&&typeof choice==="object"?Object.keys(choice).slice(0,12):[],
+  finishReason:safeDiagnosticValue(choice?.finish_reason??choice?.finishReason,40),
+  messageType:message===null?"null":Array.isArray(message)?"array":typeof message,
+  messageKeys:message&&typeof message==="object"?Object.keys(message).slice(0,12):[],
+  deltaKeys:delta&&typeof delta==="object"?Object.keys(delta).slice(0,12):[],
+  contentType:content===null?"null":Array.isArray(content)?"array":typeof content,
+  contentLength:typeof content==="string"?content.length:null,
+  contentBlockCount:contentBlocks.length,
+  contentBlockTypes:contentBlocks.slice(0,8).map(block=>block&&typeof block==="object"?safeDiagnosticValue(block.type,30)||"object":typeof block)
+ };
+}
 export function validateAgentOutput(result,minChars=12){
  const extracted=extractText(result);
  const text=cleanText(result);
@@ -91,7 +110,7 @@ export function validateAgentOutput(result,minChars=12){
  const reason=!text.trim()?"empty_output":text.length<minChars?"below_minimum_length":corruption;
  const responseType=result===null?"null":Array.isArray(result)?"array":typeof result;
  const responseKeys=result&&typeof result==="object"&&!Array.isArray(result)?Object.keys(result).slice(0,12):[];
- return {valid:!reason,reason:reason||"valid",extractedLength:extracted.length,cleanedLength:text.length,responseType,responseKeys};
+ return {valid:!reason,reason:reason||"valid",extractedLength:extracted.length,cleanedLength:text.length,responseType,responseKeys,...inspectResponseShape(result)};
 }
 export class UsageCounter extends DurableObject {
  constructor(ctx,env){super(ctx,env);}
