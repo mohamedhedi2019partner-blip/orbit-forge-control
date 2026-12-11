@@ -106,3 +106,34 @@ export function buildCompletedAgentLedger(
   ]);
   return { tasks, events };
 }
+
+export interface LedgerStorage {
+  insertTasks(rows: LedgerTaskRow[]): Promise<{ error: unknown | null }>;
+  insertEvents(rows: LedgerEventRow[]): Promise<{ error: unknown | null }>;
+  deleteTasks(ids: string[]): Promise<unknown>;
+}
+
+/**
+ * Persist a validated ledger payload. If event insertion fails, attempt to
+ * remove the task rows so callers do not report a partially written ledger.
+ */
+export async function persistCompletedAgentTasks(
+  userId: string,
+  runId: string,
+  workerResult: Record<string, unknown>,
+  storage: LedgerStorage,
+  options: { now?: string; createId?: () => string } = {},
+): Promise<boolean> {
+  const payload = buildCompletedAgentLedger(userId, runId, workerResult, options);
+  if (!payload) return false;
+
+  const { error: taskError } = await storage.insertTasks(payload.tasks);
+  if (taskError) return false;
+
+  const { error: eventError } = await storage.insertEvents(payload.events);
+  if (eventError) {
+    await storage.deleteTasks(payload.tasks.map((task) => task.id));
+    return false;
+  }
+  return true;
+}
