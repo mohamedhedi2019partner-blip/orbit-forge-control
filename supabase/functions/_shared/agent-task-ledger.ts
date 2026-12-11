@@ -107,33 +107,44 @@ export function buildCompletedAgentLedger(
   return { tasks, events };
 }
 
-export interface LedgerStorage {
-  insertTasks(rows: LedgerTaskRow[]): Promise<{ error: unknown | null }>;
-  insertEvents(rows: LedgerEventRow[]): Promise<{ error: unknown | null }>;
-  deleteTasks(ids: string[]): Promise<unknown>;
+export interface LedgerAtomicStorage {
+  persistLedger(
+    tasks: unknown[],
+    events: unknown[],
+  ): Promise<{ error: unknown | null }>;
 }
 
 /**
- * Persist a validated ledger payload. If event insertion fails, attempt to
- * remove the task rows so callers do not report a partially written ledger.
+ * Persist tasks and their events through one database RPC.
+ * The SQL function runs both inserts in one PostgreSQL transaction.
+ */
+export async function persistAgentTaskLedger(
+  tasks: unknown[],
+  events: unknown[],
+  storage: LedgerAtomicStorage,
+): Promise<boolean> {
+  if (!Array.isArray(tasks) || tasks.length === 0 || !Array.isArray(events) || events.length === 0) {
+    return false;
+  }
+  try {
+    const { error } = await storage.persistLedger(tasks, events);
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Build the completed four-agent chain and persist it atomically with events.
  */
 export async function persistCompletedAgentTasks(
   userId: string,
   runId: string,
   workerResult: Record<string, unknown>,
-  storage: LedgerStorage,
+  storage: LedgerAtomicStorage,
   options: { now?: string; createId?: () => string } = {},
 ): Promise<boolean> {
   const payload = buildCompletedAgentLedger(userId, runId, workerResult, options);
   if (!payload) return false;
-
-  const { error: taskError } = await storage.insertTasks(payload.tasks);
-  if (taskError) return false;
-
-  const { error: eventError } = await storage.insertEvents(payload.events);
-  if (eventError) {
-    await storage.deleteTasks(payload.tasks.map((task) => task.id));
-    return false;
-  }
-  return true;
+  return await persistAgentTaskLedger(payload.tasks, payload.events, storage);
 }
