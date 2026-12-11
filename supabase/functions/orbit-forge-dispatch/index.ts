@@ -24,43 +24,44 @@ async function persistCompletedAgentTasks(
   if (!Array.isArray(workerResult.agents) || workerResult.agents.length !== TASK_ROLES.length) return false;
   const completedAt = new Date().toISOString();
   const model = typeof workerResult.model === "string" ? workerResult.model.slice(0, 120) : null;
-  const created: Array<{ id: string; role: TaskRole }> = [];
-  let parentTaskId: string | null = null;
-
-  for (const role of TASK_ROLES) {
+  const taskIds = TASK_ROLES.map(() => crypto.randomUUID());
+  const rows = TASK_ROLES.map((role, index) => {
     const agent = workerResult.agents.find((item) =>
       item && typeof item === "object" && toTaskRole((item as Record<string, unknown>).name) === role
     ) as Record<string, unknown> | undefined;
-    if (!agent || typeof agent.result !== "string") return false;
-    const taskId = crypto.randomUUID();
-    const { error } = await admin.from("agent_tasks").insert({
-      id: taskId,
+    if (!agent || typeof agent.result !== "string") return null;
+    return {
+      id: taskIds[index],
       user_id: userId,
       workflow_run_id: runId,
-      parent_task_id: parentTaskId,
+      parent_task_id: index === 0 ? null : taskIds[index - 1],
       role,
       provider: "cloudflare_workers_ai",
       model,
       status: "completed",
       attempt: 1,
-      input: { workflow_run_id: runId, context_source: parentTaskId ? "parent_task" : "workflow_input" },
+      input: { workflow_run_id: runId, context_source: index === 0 ? "workflow_input" : "parent_task" },
       output: { text: agent.result.slice(0, 5000) },
       created_at: completedAt,
       started_at: completedAt,
       completed_at: completedAt,
       updated_at: completedAt,
-    });
-    if (error) return false;
-    created.push({ id: taskId, role });
-    parentTaskId = taskId;
-  }
+    };
+  });
+  if (rows.some((row) => row === null)) return false;
+  const { error: taskError } = await admin.from("agent_tasks").insert(rows);
+  if (taskError) return false;
 
-  const events = created.flatMap(({ id, role }) => [
-    { user_id: userId, task_id: id, event_type: "assigned", from_status: null, to_status: "queued", details: { role } },
-    { user_id: userId, task_id: id, event_type: "completed", from_status: "queued", to_status: "completed", details: { provider: "cloudflare_workers_ai" } },
+  const events = TASK_ROLES.flatMap((role, index) => [
+    { user_id: userId, task_id: taskIds[index], event_type: "assigned", from_status: null, to_status: "queued", details: { role } },
+    { user_id: userId, task_id: taskIds[index], event_type: "completed", from_status: "queued", to_status: "completed", details: { provider: "cloudflare_workers_ai" } },
   ]);
   const { error: eventError } = await admin.from("agent_task_events").insert(events);
-  return !eventError;
+  if (eventError) {
+    await admin.from("agent_tasks").delete().in("id", taskIds);
+    return false;
+  }
+  return true;
 }
 
 async function persistFailedAgentTask(
@@ -92,7 +93,11 @@ async function persistFailedAgentTask(
     { user_id: userId, task_id: data.id, event_type: "assigned", from_status: null, to_status: "queued", details: { role } },
     { user_id: userId, task_id: data.id, event_type: "failed", from_status: "queued", to_status: "failed", details: diagnostic ?? { code: "agent_stage_failed" } },
   ]);
-  return !eventError;
+  if (eventError) {
+    await admin.from("agent_tasks").delete().eq("id", data.id);
+    return false;
+  }
+  return true;
 }
 
 function safeAiDiagnostic(value: unknown): Record<string, unknown> | null {
