@@ -45,7 +45,7 @@ export function looksCorrupt(s){
  const counts=new Map();
  for(const line of lines)counts.set(line,(counts.get(line)||0)+1);
  const repeated=[...counts.values()].reduce((sum,n)=>sum+Math.max(0,n-1),0);
- if(lines.length>=5&&repeated/lines.length>=0.6)return true;
+ if(lines.length>=3&&repeated/lines.length>=0.6)return true;
  const chars=normalized.replace(/\s/g,"").length;
  const unique=new Set(normalized.replace(/\s/g,"")).size;
  if(chars>500&&unique/chars<0.025)return true;
