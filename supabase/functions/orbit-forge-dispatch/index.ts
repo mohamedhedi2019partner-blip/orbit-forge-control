@@ -5,6 +5,29 @@ import { ALLOWED_ORIGINS, corsHeadersFor, reply, validatePrompt } from "../_shar
 
 const WORKER_URL = "https://orbit-forge-ai.mohamedhedi2019partner.workers.dev/run";
 
+function safeAiDiagnostic(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const source = value as Record<string, unknown>;
+  const safeString = (input: unknown, max: number) =>
+    typeof input === "string" ? input.replace(/[\\r\\n\\t]+/g, " ").slice(0, max) : undefined;
+  const diagnostic: Record<string, unknown> = {};
+  const agent = safeString(source.agent, 32);
+  const errorName = safeString(source.errorName, 40);
+  const message = safeString(source.message, 180);
+  const code = safeString(source.code, 60);
+  const requestId = safeString(source.requestId, 80);
+  const attempt = Number(source.attempt);
+  const status = Number(source.status);
+  if (agent) diagnostic.agent = agent;
+  if (errorName) diagnostic.errorName = errorName;
+  if (message) diagnostic.message = message;
+  if (Number.isInteger(attempt) && attempt > 0 && attempt <= 2) diagnostic.attempt = attempt;
+  if (Number.isInteger(status) && status >= 100 && status <= 599) diagnostic.status = status;
+  if (code) diagnostic.code = code;
+  if (requestId) diagnostic.requestId = requestId;
+  return Object.keys(diagnostic).length ? diagnostic : null;
+}
+
 Deno.serve(async (req: Request) => {
   const origin = req.headers.get("Origin");
   if (origin && !ALLOWED_ORIGINS.has(origin)) return new Response(null, { status: 403 });
@@ -132,6 +155,7 @@ Deno.serve(async (req: Request) => {
       failureStage,
       detail,
     ].filter(Boolean).join(": ");
+    const aiDiagnostic = safeAiDiagnostic(workerResult.aiDiagnostic);
 
     await supabase
       .from("workflow_runs")
@@ -155,6 +179,7 @@ Deno.serve(async (req: Request) => {
         failure_stage: failureStage,
         incident_id: typeof workerResult.incidentId === "string" ? workerResult.incidentId : null,
         worker_status: workerResponse.status,
+        ai_diagnostic: aiDiagnostic,
       },
     });
     return reply(workerResponse.status >= 400 ? workerResponse.status : 502, {
