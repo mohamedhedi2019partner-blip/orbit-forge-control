@@ -4,6 +4,7 @@ import {
   PROVIDER_AVAILABILITY,
   canTransitionTask,
   createDefaultAgentAssignments,
+  assertProviderApproval,
   getRunnableProvider,
   getWorkflowProviderMode,
   transitionTask,
@@ -21,16 +22,20 @@ describe("agent orchestration contracts", () => {
     expect(PROVIDER_AVAILABILITY.manus.configured).toBe(false);
     expect(() => getRunnableProvider("claude")).toThrow("Provider is not configured: claude");
     expect(() => getRunnableProvider("manus")).toThrow("Provider is not configured: manus");
+    expect(() => assertProviderApproval("manus", false)).toThrow(
+      "Explicit approval is required for provider: manus",
+    );
+    expect(() => assertProviderApproval("manus", true)).not.toThrow();
   });
 
   it("does not mislabel the current four-role workflow as multi-provider", () => {
     expect(getWorkflowProviderMode(createDefaultAgentAssignments())).toBe("single_provider");
   });
 
-  it("reports multi-provider only when two configured providers are assigned", () => {
-    const assignments = createDefaultAgentAssignments();
-    assignments[1] = { role: "specialist", provider: "claude", model: "claude-sonnet" };
-    expect(getWorkflowProviderMode(assignments)).toBe("single_provider");
+  it("ignores providers that are not actually configured", () => {
+    expect(getWorkflowProviderMode([
+      { role: "specialist", provider: "claude", model: "claude-sonnet" },
+    ])).toBe("unconfigured");
     expect(getWorkflowProviderMode([
       { role: "planner", provider: "cloudflare_workers_ai", model: "glm" },
       { role: "specialist", provider: "claude", model: "claude-sonnet" },
