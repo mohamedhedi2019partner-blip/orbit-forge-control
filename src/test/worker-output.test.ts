@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 // @ts-ignore Cloudflare Worker module is plain JavaScript.
-import { cleanText, extractText, isReviewApproved, looksCorrupt, parseUsageCounter, UsageCounter } from "../../cloudflare/worker.js";
+import { cleanText, extractText, getWorkflowFailure, isReviewApproved, looksCorrupt, parseUsageCounter, UsageCounter } from "../../cloudflare/worker.js";
 
 describe("Cloudflare Worker output validation", () => {
   it("extracts the documented response field", () => {
@@ -33,6 +33,14 @@ describe("Cloudflare Worker output validation", () => {
   it("rejects answers that copy another stage's role description", () => {
     expect(looksCorrupt("أنا دور المخطط. لقد قسمت المهمة إلى خطوات.")).toBe(true);
     expect(looksCorrupt("Planner: plan the task")).toBe(true);
+  });
+
+  it("records the failing workflow stage and a bounded diagnostic", () => {
+    expect(getWorkflowFailure(new Error("Reviewer rejected the answer"), "Reviewer")).toEqual({
+      failureStage: "Reviewer",
+      detail: "Reviewer rejected the answer",
+    });
+    expect(getWorkflowFailure("x".repeat(300), "Specialist").detail).toHaveLength(240);
   });
 
   it("accepts only an explicit reviewer approval", () => {
