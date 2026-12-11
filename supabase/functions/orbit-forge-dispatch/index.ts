@@ -5,18 +5,6 @@ import { ALLOWED_ORIGINS, corsHeadersFor, reply, validatePrompt } from "../_shar
 
 const WORKER_URL = "https://orbit-forge-ai.mohamedhedi2019partner.workers.dev/run";
 
-function reply(status: number, body: Record<string, unknown>, origin: string | null) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: {
-      ...corsHeadersFor(origin),
-      "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "no-store",
-      "X-Content-Type-Options": "nosniff",
-    },
-  });
-}
-
 Deno.serve(async (req: Request) => {
   const origin = req.headers.get("Origin");
   if (origin && !ALLOWED_ORIGINS.has(origin)) return new Response(null, { status: 403 });
