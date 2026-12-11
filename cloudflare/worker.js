@@ -37,6 +37,10 @@ export function parseUsageCounter(raw) {
  const value = Number(raw);
  return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
+export function getWorkflowFailure(error,stage){
+ const detail=String(error?.message||error||"unknown").slice(0,240);
+ return {failureStage:stage,detail};
+}
 export function isReviewApproved(s){
  return /^\s*(?:ACCEPTED\b|مقبول(?:\s|$|[،.!؟:]))/i.test(String(s||""));
 }
@@ -167,5 +171,5 @@ export default{async fetch(request,env,ctx){
   const final=await runAgent("Coordinator","Produce the complete final answer for the user, once only. Use the Specialist answer and apply only necessary Reviewer corrections. Do not include stage names, plans, criteria, or repeated content.", "Original user task:\n"+prompt+"\n\nSpecialist answer:\n"+specialist+"\nReviewer verdict:\n"+reviewer,3);
   await finalizeReservation("commit");
   return json({success:true,engine:"Cloudflare Workers AI",model:MODEL,taskId:crypto.randomUUID(),agents:[{name:"Planner",result:planner},{name:"Specialist",result:specialist},{name:"Reviewer",result:reviewer},{name:"Coordinator",result:final}],final,usage:{agentCalls:4,maxOutputTokensPerAgent:MAX_OUTPUT_TOKENS,dailyTaskLimit:DAILY_TASK_LIMIT,dailyTasksUsed:reservedUsage,freeAllocationGuard:"No Gemini, Manus, or paid external provider calls.",retryAttempts:retryCount}},200,origin);
- }catch(error){await finalizeReservation("release");const incidentId=crypto.randomUUID();const detail=String(error?.message||"unknown").slice(0,240);console.error("AI workflow failed",{incidentId,stage:failureStage,message:detail});return json({success:false,error:"The AI task could not be completed.",incidentId,failureStage,detail,usage:{dailyTaskLimit:DAILY_TASK_LIMIT,dailyTasksUsed:0,retryAttempts:retryCount}},502,origin);}
+ }catch(error){await finalizeReservation("release");const incidentId=crypto.randomUUID();const failure=getWorkflowFailure(error,failureStage);console.error("AI workflow failed",{incidentId,...failure});return json({success:false,error:"The AI task could not be completed.",incidentId,...failure,usage:{dailyTaskLimit:DAILY_TASK_LIMIT,dailyTasksUsed:0,retryAttempts:retryCount}},502,origin);}
 }};
