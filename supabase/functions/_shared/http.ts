@@ -1,0 +1,41 @@
+export const ALLOWED_ORIGINS = new Set([
+  "https://orbit-forge-control.vercel.app",
+  "https://orbit-forge-control-hgewt50bo-mohamedhedi2019partner-7493.vercel.app",
+  "https://orbit-forge-control-qnfx267te-mohamedhedi2019partner-7493.vercel.app",
+  "https://orbit-forge-control-git-main-mohamedhedi2019partner-7493.vercel.app",
+  "https://id-preview--4cd48d14-ed04-4cac-adb0-92a19a3ad6f7.lovable.app",
+]);
+
+export function corsHeadersFor(origin: string | null): Record<string, string> {
+  const headers: Record<string, string> = {
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Vary": "Origin",
+  };
+  if (origin && ALLOWED_ORIGINS.has(origin)) {
+    headers["Access-Control-Allow-Origin"] = origin;
+  }
+  return headers;
+}
+
+export function reply(
+  status: number,
+  body: Record<string, unknown>,
+  origin: string | null,
+): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      ...corsHeadersFor(origin),
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+
+export function validatePrompt(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const prompt = value.trim();
+  return prompt.length >= 1 && prompt.length <= 3000 ? prompt : null;
+}
