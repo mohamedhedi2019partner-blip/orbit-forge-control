@@ -25,12 +25,14 @@ async function persistCompletedAgentTasks(
   const completedAt = new Date().toISOString();
   const model = typeof workerResult.model === "string" ? workerResult.model.slice(0, 120) : null;
   const taskIds = TASK_ROLES.map(() => crypto.randomUUID());
-  const rows = TASK_ROLES.map((role, index) => {
+  const rows: Array<Record<string, unknown>> = [];
+  for (let index = 0; index < TASK_ROLES.length; index++) {
+    const role = TASK_ROLES[index];
     const agent = workerResult.agents.find((item) =>
       item && typeof item === "object" && toTaskRole((item as Record<string, unknown>).name) === role
     ) as Record<string, unknown> | undefined;
-    if (!agent || typeof agent.result !== "string") return null;
-    return {
+    if (!agent || typeof agent.result !== "string") return false;
+    rows.push({
       id: taskIds[index],
       user_id: userId,
       workflow_run_id: runId,
@@ -46,9 +48,8 @@ async function persistCompletedAgentTasks(
       started_at: completedAt,
       completed_at: completedAt,
       updated_at: completedAt,
-    };
-  });
-  if (rows.some((row) => row === null)) return false;
+    });
+  }
   const { error: taskError } = await admin.from("agent_tasks").insert(rows);
   if (taskError) return false;
 
