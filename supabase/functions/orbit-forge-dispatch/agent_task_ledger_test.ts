@@ -80,3 +80,63 @@ Deno.test("bounds stored agent output and model lengths", () => {
   assertEquals(payload.tasks[0].output.text.length, 5000);
   assertEquals(payload.tasks[0].model?.length, 120);
 });
+
+Deno.test("persists tasks before events and reports success", async () => {
+  const { persistCompletedAgentTasks } = await import("../_shared/agent-task-ledger.ts");
+  const calls: string[] = [];
+  const saved = await persistCompletedAgentTasks("user-1", "run-1", workerResult, {
+    insertTasks: async (rows) => {
+      calls.push(`tasks:${rows.length}`);
+      return { error: null };
+    },
+    insertEvents: async (rows) => {
+      calls.push(`events:${rows.length}`);
+      return { error: null };
+    },
+    deleteTasks: async () => {
+      calls.push("delete");
+    },
+  }, { createId: (() => { let i = 0; return () => `id-${++i}`; })() });
+  assertEquals(saved, true);
+  assertEquals(calls, ["tasks:4", "events:8"]);
+});
+
+Deno.test("cleans up inserted tasks when event persistence fails", async () => {
+  const { persistCompletedAgentTasks } = await import("../_shared/agent-task-ledger.ts");
+  const calls: string[] = [];
+  const saved = await persistCompletedAgentTasks("user-1", "run-1", workerResult, {
+    insertTasks: async (rows) => {
+      calls.push(`tasks:${rows.length}`);
+      return { error: null };
+    },
+    insertEvents: async (rows) => {
+      calls.push(`events:${rows.length}`);
+      return { error: new Error("simulated event insert failure") };
+    },
+    deleteTasks: async (ids) => {
+      calls.push(`delete:${ids.length}`);
+    },
+  }, { createId: (() => { let i = 0; return () => `id-${++i}`; })() });
+  assertEquals(saved, false);
+  assertEquals(calls, ["tasks:4", "events:8", "delete:4"]);
+});
+
+Deno.test("does not create events if task insertion fails", async () => {
+  const { persistCompletedAgentTasks } = await import("../_shared/agent-task-ledger.ts");
+  const calls: string[] = [];
+  const saved = await persistCompletedAgentTasks("user-1", "run-1", workerResult, {
+    insertTasks: async () => {
+      calls.push("tasks");
+      return { error: new Error("simulated task insert failure") };
+    },
+    insertEvents: async () => {
+      calls.push("events");
+      return { error: null };
+    },
+    deleteTasks: async () => {
+      calls.push("delete");
+    },
+  });
+  assertEquals(saved, false);
+  assertEquals(calls, ["tasks"]);
+});
