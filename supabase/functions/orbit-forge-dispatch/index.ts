@@ -5,6 +5,7 @@ import { ALLOWED_ORIGINS, corsHeadersFor, reply, validatePrompt } from "../_shar
 
 const WORKER_URL = "https://orbit-forge-ai.mohamedhedi2019partner.workers.dev/run";
 
+type AdminClient = ReturnType<typeof createClient<any>>;
 
 const TASK_ROLES = ["planner", "specialist", "reviewer", "coordinator"] as const;
 type TaskRole = (typeof TASK_ROLES)[number];
@@ -16,7 +17,7 @@ function toTaskRole(value: unknown): TaskRole | null {
 }
 
 async function persistCompletedAgentTasks(
-  admin: ReturnType<typeof createClient>,
+  admin: AdminClient,
   userId: string,
   runId: string,
   workerResult: Record<string, unknown>,
@@ -67,7 +68,7 @@ async function persistCompletedAgentTasks(
 }
 
 async function persistFailedAgentTask(
-  admin: ReturnType<typeof createClient>,
+  admin: AdminClient,
   userId: string,
   runId: string,
   workerResult: Record<string, unknown>,
@@ -160,7 +161,7 @@ Deno.serve(async (req: Request) => {
   // that ledger persistence was skipped rather than failing the user's task.
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   const admin = serviceRoleKey
-    ? createClient(supabaseUrl, serviceRoleKey, {
+    ? createClient<any>(supabaseUrl, serviceRoleKey, {
         auth: { persistSession: false, autoRefreshToken: false },
       })
     : null;
