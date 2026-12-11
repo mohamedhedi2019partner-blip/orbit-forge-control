@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   AGENT_ROLES,
+  AGENT_PROVIDERS,
   PROVIDER_AVAILABILITY,
   canTransitionTask,
   createDefaultAgentAssignments,
@@ -30,6 +31,22 @@ describe("agent orchestration contracts", () => {
 
   it("does not mislabel the current four-role workflow as multi-provider", () => {
     expect(getWorkflowProviderMode(createDefaultAgentAssignments())).toBe("single_provider");
+  });
+
+  it("reports multi-provider only when multiple adapters are configured", () => {
+    const configured = {
+      ...PROVIDER_AVAILABILITY,
+      claude: {
+        ...PROVIDER_AVAILABILITY.claude,
+        enabled: true,
+        configured: true,
+      },
+    };
+    expect(getWorkflowProviderMode([
+      { role: "planner", provider: "cloudflare_workers_ai", model: "glm" },
+      { role: "specialist", provider: "claude", model: "claude-sonnet" },
+    ], configured)).toBe("multi_provider");
+    expect(AGENT_PROVIDERS).toEqual(["cloudflare_workers_ai", "claude", "manus"]);
   });
 
   it("ignores providers that are not actually configured", () => {
