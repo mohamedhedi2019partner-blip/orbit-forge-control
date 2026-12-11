@@ -148,3 +148,99 @@ export async function persistCompletedAgentTasks(
   if (!payload) return false;
   return await persistAgentTaskLedger(payload.tasks, payload.events, storage);
 }
+
+
+export interface FailedLedgerPayload {
+  tasks: Array<Record<string, unknown>>;
+  events: Array<Record<string, unknown>>;
+}
+
+/**
+ * Preserve every valid stage completed before a failed stage, then append
+ * the failed stage itself. Later stages are never fabricated.
+ */
+export function buildFailedAgentLedger(
+  userId: string,
+  runId: string,
+  workerResult: Record<string, unknown>,
+  options: { now?: string; createId?: () => string } = {},
+): FailedLedgerPayload | null {
+  const failedRole = toTaskRole(workerResult.failureStage);
+  if (!failedRole) return null;
+
+  const failedIndex = TASK_ROLES.indexOf(failedRole);
+  const completedByRole = new Map<TaskRole, string>();
+  if (Array.isArray(workerResult.agents)) {
+    for (const item of workerResult.agents) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+      const agent = item as Record<string, unknown>;
+      const role = toTaskRole(agent.name);
+      if (!role || TASK_ROLES.indexOf(role) >= failedIndex ||
+          typeof agent.result !== "string" || !agent.result.trim() ||
+          completedByRole.has(role)) continue;
+      completedByRole.set(role, agent.result);
+    }
+  }
+
+  const now = options.now ?? new Date().toISOString();
+  const createId = options.createId ?? (() => crypto.randomUUID());
+  const roles = TASK_ROLES.slice(0, failedIndex + 1)
+    .filter((role) => role === failedRole || completedByRole.has(role));
+  const ids = roles.map(() => createId());
+  const model = typeof workerResult.model === "string" ? workerResult.model.slice(0, 120) : null;
+  const diagnostic = workerResult.aiDiagnostic &&
+      typeof workerResult.aiDiagnostic === "object" &&
+      !Array.isArray(workerResult.aiDiagnostic)
+    ? workerResult.aiDiagnostic as Record<string, unknown>
+    : { code: "agent_stage_failed" };
+  const attempt = Number(diagnostic.attempt);
+  const tasks = roles.map((role, index) => {
+    const failed = role === failedRole;
+    return {
+      id: ids[index],
+      user_id: userId,
+      workflow_run_id: runId,
+      parent_task_id: index === 0 ? null : ids[index - 1],
+      role,
+      provider: "cloudflare_workers_ai",
+      model,
+      status: failed ? "failed" : "completed",
+      attempt: failed && Number.isInteger(attempt) && attempt > 0 && attempt <= 2 ? attempt : 1,
+      input: { workflow_run_id: runId },
+      output: failed ? null : { text: (completedByRole.get(role) ?? "").slice(0, 5000) },
+      error: failed ? diagnostic : null,
+      created_at: now,
+      started_at: null,
+      completed_at: now,
+      updated_at: now,
+    };
+  });
+  const events = roles.flatMap((role, index) => {
+    const failed = role === failedRole;
+    return [
+      { user_id: userId, task_id: ids[index], event_type: "assigned", from_status: null, to_status: "queued", details: { role } },
+      {
+        user_id: userId,
+        task_id: ids[index],
+        event_type: failed ? "failed" : "completed",
+        from_status: "queued",
+        to_status: failed ? "failed" : "completed",
+        details: failed ? diagnostic : { provider: "cloudflare_workers_ai" },
+      },
+    ];
+  });
+  return { tasks, events };
+}
+
+/** Persist completed partial stages and the failed stage in one atomic RPC. */
+export async function persistFailedAgentTasks(
+  userId: string,
+  runId: string,
+  workerResult: Record<string, unknown>,
+  storage: LedgerAtomicStorage,
+  options: { now?: string; createId?: () => string } = {},
+): Promise<boolean> {
+  const payload = buildFailedAgentLedger(userId, runId, workerResult, options);
+  if (!payload) return false;
+  return await persistAgentTaskLedger(payload.tasks, payload.events, storage);
+}
