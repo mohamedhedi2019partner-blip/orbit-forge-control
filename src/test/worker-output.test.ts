@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 // @ts-ignore Cloudflare Worker module is plain JavaScript.
-import { cleanText, extractText, getAiErrorDiagnostic, getWorkflowFailure, isReviewApproved, looksCorrupt, parseUsageCounter, UsageCounter } from "../../cloudflare/worker.js";
+import { cleanText, extractText, getAiErrorDiagnostic, getWorkflowFailure, isReviewApproved, looksCorrupt, parseUsageCounter, UsageCounter, validateAgentOutput } from "../../cloudflare/worker.js";
 
 describe("Cloudflare Worker output validation", () => {
   it("extracts the documented response field", () => {
@@ -88,9 +88,26 @@ describe("Cloudflare Worker output validation", () => {
     expect(isReviewApproved("")).toBe(false);
   });
 
-  it("rejects empty and too-short output", () => {
-    expect(looksCorrupt("")).toBe(true);
-    expect(looksCorrupt("نعم")).toBe(false);
+  it("accepts a concise non-empty Arabic Specialist answer", () => {
+    expect(validateAgentOutput({ response: "نعم" }, 3)).toMatchObject({
+      valid: true,
+      reason: "valid",
+      cleanedLength: 3,
+    });
+  });
+
+  it("continues to reject empty Specialist output", () => {
+    expect(validateAgentOutput({ response: "   " }, 3)).toMatchObject({
+      valid: false,
+      reason: "empty_output",
+    });
+  });
+
+  it("continues to reject output below the minimum safe length", () => {
+    expect(validateAgentOutput({ response: "لا" }, 3)).toMatchObject({
+      valid: false,
+      reason: "below_minimum_length",
+    });
   });
   it("treats missing usage counters as zero", () => {
     expect(parseUsageCounter(null)).toBe(0);
