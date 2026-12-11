@@ -3,6 +3,7 @@ import {
   cleanText,
   extractText,
   getCorruptionReason,
+  inspectResponseShape,
   validateAgentOutput,
 } from "../../cloudflare/worker";
 
@@ -63,6 +64,31 @@ describe("Cloudflare Workers AI output validation", () => {
   it("identifies repeated output", () => {
     const repeated = "هذه جملة مكررة وموجودة في النص.\nهذه جملة مكررة وموجودة في النص.\nهذه جملة مكررة وموجودة في النص.";
     expect(getCorruptionReason(repeated)).toBe("repeated_content");
+  });
+
+  it("reports nested choice and message metadata when content is empty", () => {
+    const result = validateAgentOutput({
+      id: "completion-id",
+      choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: null } }],
+    }, 12);
+    expect(result.valid).toBe(false);
+    expect(result.reason).toBe("empty_output");
+    expect(result.choiceCount).toBe(1);
+    expect(result.choiceKeys).toEqual(["index", "finish_reason", "message"]);
+    expect(result.finishReason).toBe("stop");
+    expect(result.messageKeys).toEqual(["role", "content"]);
+    expect(result.contentType).toBe("null");
+    expect(result.contentLength).toBe(null);
+  });
+
+  it("describes content blocks without exposing their text", () => {
+    const result = inspectResponseShape({
+      choices: [{ finish_reason: "stop", message: { content: [{ type: "text", text: "secret answer" }] } }],
+    });
+    expect(result.contentType).toBe("array");
+    expect(result.contentBlockCount).toBe(1);
+    expect(result.contentBlockTypes).toEqual(["text"]);
+    expect(JSON.stringify(result)).not.toContain("secret answer");
   });
 
   it("returns response shape metadata without exposing generated text", () => {
