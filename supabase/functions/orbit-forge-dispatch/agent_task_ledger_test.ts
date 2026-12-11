@@ -1,5 +1,5 @@
 import { assertEquals, assertExists } from "jsr:@std/assert";
-import { buildCompletedAgentLedger, toTaskRole } from "../_shared/agent-task-ledger.ts";
+import { buildCompletedAgentLedger, persistAgentTaskLedger, persistCompletedAgentTasks, toTaskRole } from "../_shared/agent-task-ledger.ts";
 
 const workerResult = {
   success: true,
@@ -81,62 +81,35 @@ Deno.test("bounds stored agent output and model lengths", () => {
   assertEquals(payload.tasks[0].model?.length, 120);
 });
 
-Deno.test("persists tasks before events and reports success", async () => {
-  const { persistCompletedAgentTasks } = await import("../_shared/agent-task-ledger.ts");
-  const calls: string[] = [];
+Deno.test("persists task rows and events through one atomic storage call", async () => {
+  const calls: Array<{ tasks: number; events: number }> = [];
   const saved = await persistCompletedAgentTasks("user-1", "run-1", workerResult, {
-    insertTasks: async (rows) => {
-      calls.push(`tasks:${rows.length}`);
+    persistLedger: async (tasks, events) => {
+      calls.push({ tasks: tasks.length, events: events.length });
       return { error: null };
-    },
-    insertEvents: async (rows) => {
-      calls.push(`events:${rows.length}`);
-      return { error: null };
-    },
-    deleteTasks: async () => {
-      calls.push("delete");
     },
   }, { createId: (() => { let i = 0; return () => `id-${++i}`; })() });
   assertEquals(saved, true);
-  assertEquals(calls, ["tasks:4", "events:8"]);
+  assertEquals(calls, [{ tasks: 4, events: 8 }]);
 });
 
-Deno.test("cleans up inserted tasks when event persistence fails", async () => {
-  const { persistCompletedAgentTasks } = await import("../_shared/agent-task-ledger.ts");
-  const calls: string[] = [];
+Deno.test("reports false when the atomic ledger RPC rejects the whole batch", async () => {
+  const calls: Array<{ tasks: number; events: number }> = [];
   const saved = await persistCompletedAgentTasks("user-1", "run-1", workerResult, {
-    insertTasks: async (rows) => {
-      calls.push(`tasks:${rows.length}`);
-      return { error: null };
-    },
-    insertEvents: async (rows) => {
-      calls.push(`events:${rows.length}`);
-      return { error: new Error("simulated event insert failure") };
-    },
-    deleteTasks: async (ids) => {
-      calls.push(`delete:${ids.length}`);
+    persistLedger: async (tasks, events) => {
+      calls.push({ tasks: tasks.length, events: events.length });
+      return { error: new Error("simulated transaction failure") };
     },
   }, { createId: (() => { let i = 0; return () => `id-${++i}`; })() });
   assertEquals(saved, false);
-  assertEquals(calls, ["tasks:4", "events:8", "delete:4"]);
+  assertEquals(calls, [{ tasks: 4, events: 8 }]);
 });
 
-Deno.test("does not create events if task insertion fails", async () => {
-  const { persistCompletedAgentTasks } = await import("../_shared/agent-task-ledger.ts");
-  const calls: string[] = [];
-  const saved = await persistCompletedAgentTasks("user-1", "run-1", workerResult, {
-    insertTasks: async () => {
-      calls.push("tasks");
-      return { error: new Error("simulated task insert failure") };
-    },
-    insertEvents: async () => {
-      calls.push("events");
-      return { error: null };
-    },
-    deleteTasks: async () => {
-      calls.push("delete");
+Deno.test("does not report success when the atomic storage call throws", async () => {
+  const saved = await persistAgentTaskLedger([{ id: "task-1" }], [{ task_id: "task-1" }], {
+    persistLedger: async () => {
+      throw new Error("simulated RPC failure");
     },
   });
   assertEquals(saved, false);
-  assertEquals(calls, ["tasks"]);
 });
