@@ -5,6 +5,96 @@ import { ALLOWED_ORIGINS, corsHeadersFor, reply, validatePrompt } from "../_shar
 
 const WORKER_URL = "https://orbit-forge-ai.mohamedhedi2019partner.workers.dev/run";
 
+
+const TASK_ROLES = ["planner", "specialist", "reviewer", "coordinator"] as const;
+type TaskRole = (typeof TASK_ROLES)[number];
+
+function toTaskRole(value: unknown): TaskRole | null {
+  if (typeof value !== "string") return null;
+  const normalized = value.toLowerCase();
+  return TASK_ROLES.includes(normalized as TaskRole) ? normalized as TaskRole : null;
+}
+
+async function persistCompletedAgentTasks(
+  admin: ReturnType<typeof createClient>,
+  userId: string,
+  runId: string,
+  workerResult: Record<string, unknown>,
+): Promise<boolean> {
+  if (!Array.isArray(workerResult.agents) || workerResult.agents.length !== TASK_ROLES.length) return false;
+  const completedAt = new Date().toISOString();
+  const model = typeof workerResult.model === "string" ? workerResult.model.slice(0, 120) : null;
+  const created: Array<{ id: string; role: TaskRole }> = [];
+  let parentTaskId: string | null = null;
+
+  for (const role of TASK_ROLES) {
+    const agent = workerResult.agents.find((item) =>
+      item && typeof item === "object" && toTaskRole((item as Record<string, unknown>).name) === role
+    ) as Record<string, unknown> | undefined;
+    if (!agent || typeof agent.result !== "string") return false;
+    const taskId = crypto.randomUUID();
+    const { error } = await admin.from("agent_tasks").insert({
+      id: taskId,
+      user_id: userId,
+      workflow_run_id: runId,
+      parent_task_id: parentTaskId,
+      role,
+      provider: "cloudflare_workers_ai",
+      model,
+      status: "completed",
+      attempt: 1,
+      input: { workflow_run_id: runId, context_source: parentTaskId ? "parent_task" : "workflow_input" },
+      output: { text: agent.result.slice(0, 5000) },
+      created_at: completedAt,
+      started_at: completedAt,
+      completed_at: completedAt,
+      updated_at: completedAt,
+    });
+    if (error) return false;
+    created.push({ id: taskId, role });
+    parentTaskId = taskId;
+  }
+
+  const events = created.flatMap(({ id, role }) => [
+    { user_id: userId, task_id: id, event_type: "assigned", from_status: null, to_status: "queued", details: { role } },
+    { user_id: userId, task_id: id, event_type: "completed", from_status: "queued", to_status: "completed", details: { provider: "cloudflare_workers_ai" } },
+  ]);
+  const { error: eventError } = await admin.from("agent_task_events").insert(events);
+  return !eventError;
+}
+
+async function persistFailedAgentTask(
+  admin: ReturnType<typeof createClient>,
+  userId: string,
+  runId: string,
+  workerResult: Record<string, unknown>,
+): Promise<boolean> {
+  const role = toTaskRole(workerResult.failureStage);
+  if (!role) return false;
+  const now = new Date().toISOString();
+  const diagnostic = safeAiDiagnostic(workerResult.aiDiagnostic);
+  const { data, error } = await admin.from("agent_tasks").insert({
+    user_id: userId,
+    workflow_run_id: runId,
+    role,
+    provider: "cloudflare_workers_ai",
+    model: typeof workerResult.model === "string" ? workerResult.model.slice(0, 120) : null,
+    status: "failed",
+    attempt: diagnostic && typeof diagnostic.attempt === "number" ? diagnostic.attempt : 1,
+    input: { workflow_run_id: runId },
+    error: diagnostic ?? { code: "agent_stage_failed" },
+    created_at: now,
+    completed_at: now,
+    updated_at: now,
+  }).select("id").single();
+  if (error || !data) return false;
+  const { error: eventError } = await admin.from("agent_task_events").insert([
+    { user_id: userId, task_id: data.id, event_type: "assigned", from_status: null, to_status: "queued", details: { role } },
+    { user_id: userId, task_id: data.id, event_type: "failed", from_status: "queued", to_status: "failed", details: diagnostic ?? { code: "agent_stage_failed" } },
+  ]);
+  return !eventError;
+}
+
 function safeAiDiagnostic(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const source = value as Record<string, unknown>;
