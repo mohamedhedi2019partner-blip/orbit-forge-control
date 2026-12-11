@@ -37,10 +37,14 @@ export function parseUsageCounter(raw) {
  const value = Number(raw);
  return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
+export function isReviewApproved(s){
+ return /^\\s*(?:ACCEPTED\\b|مقبول(?:\\s|$|[،.!؟:]))/i.test(String(s||""));
+}
 export function looksCorrupt(s){
  if(!s||s.trim().length<3)return true;
  const normalized=s.toLowerCase().replace(/[\u200B-\u200D\uFEFF]/g,"").trim();
  if(/(?:user task:|role instruction:|strict output rules:|context from earlier stages:|success criteria:)/i.test(normalized))return true;
+ if(/(?:^|\\n)\\s*(?:أنا\\s+دور\\s+(?:المخطط|المتخصص|المراجع|المنسق)|(?:planner|specialist|reviewer|coordinator)\\s*[:：])/i.test(normalized))return true;
  const lines=normalized.split("\n").map(line=>line.replace(/^[-*•\d.)\s]+/,"").replace(/[.!؟?،,:;]+$/,"").trim()).filter(line=>line.length>12);
  const counts=new Map();
  for(const line of lines)counts.set(line,(counts.get(line)||0)+1);
@@ -132,6 +136,7 @@ export default{async fetch(request,env,ctx){
   let lastError;
   for(let attempt=0;attempt<2;attempt++){
    try{
+    if(attempt>0)retryCount++;
     const taskPrompt=attempt===0?prompt:prompt+"\n\nRETRY: Your previous output was unusable. Complete the original task directly in fresh wording. Do not repeat any sentence or copy these instructions. Return the actual answer, not a plan or explanation of your role.";
     const result=await env.AI.run(MODEL,{
      messages:[
@@ -144,7 +149,6 @@ export default{async fetch(request,env,ctx){
     });
     const text=cleanText(result);
     if(text.length<minChars||looksCorrupt(text))throw new Error(name+" returned empty, repetitive, or malformed text.");
-    if(attempt>0)retryCount++;
     return text;
    }catch(error){lastError=error;}
   }
@@ -154,8 +158,9 @@ export default{async fetch(request,env,ctx){
  try{
   const planner=await runAgent("Planner","Give a plan in at most 3 short bullet points. Do not write generic success criteria.", "",20);
   const specialist=await runAgent("Specialist","Do the task and provide the actual requested answer in complete sentences. Do not describe the plan or your role.",planner,12);
-  const reviewer=await runAgent("Reviewer","Check the specialist answer. Return either 'مقبول' or at most 2 specific corrections. Do not restate the answer.", "Answer to review:\n"+specialist,2);
-  let final;try{final=await runAgent("Coordinator","Produce the complete final answer for the user, once only. Use the Specialist answer and apply only necessary Reviewer corrections. Do not include stage names, plans, criteria, or repeated content.", "Specialist answer:\n"+specialist+"\nReviewer notes:\n"+reviewer,3);}catch{final=specialist;}
+  const reviewer=await runAgent("Reviewer","Audit the Specialist answer for completeness, relevance, and whether it actually fulfils the user's task. Your FIRST word must be exactly ACCEPTED only if the answer is complete and usable. Otherwise your FIRST word must be exactly REJECTED, followed by a brief reason. Never approve an incomplete sentence, copied role description, plan in place of the requested answer, or missing requested report. Do not rewrite the answer.", "Original user task:\n"+prompt+"\n\nAnswer to review:\n"+specialist,2);
+  if(!isReviewApproved(reviewer))throw new Error("Reviewer rejected the Specialist answer: "+reviewer.slice(0,180));
+  const final=await runAgent("Coordinator","Produce the complete final answer for the user, once only. Use the Specialist answer and apply only necessary Reviewer corrections. Do not include stage names, plans, criteria, or repeated content.", "Original user task:\n"+prompt+"\n\nSpecialist answer:\n"+specialist+"\nReviewer verdict:\n"+reviewer,3);
   await finalizeReservation("commit");
   return json({success:true,engine:"Cloudflare Workers AI",model:MODEL,taskId:crypto.randomUUID(),agents:[{name:"Planner",result:planner},{name:"Specialist",result:specialist},{name:"Reviewer",result:reviewer},{name:"Coordinator",result:final}],final,usage:{agentCalls:4,maxOutputTokensPerAgent:MAX_OUTPUT_TOKENS,dailyTaskLimit:DAILY_TASK_LIMIT,dailyTasksUsed:reservedUsage,freeAllocationGuard:"No Gemini, Manus, or paid external provider calls.",retryAttempts:retryCount}},200,origin);
  }catch(error){await finalizeReservation("release");const incidentId=crypto.randomUUID();console.error("AI workflow failed",{incidentId,message:String(error?.message||"unknown").slice(0,120)});return json({success:false,error:"The AI task could not be completed. Please try again later.",incidentId,usage:{dailyTaskLimit:DAILY_TASK_LIMIT}},502,origin);}
