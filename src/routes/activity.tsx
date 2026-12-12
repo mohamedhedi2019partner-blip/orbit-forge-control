@@ -143,7 +143,7 @@ function ActivityPage() {
                 .eq("user_id", session.user.id)
                 .in("task_id", taskIds)
                 .order("created_at", { ascending: true })
-                .limit(160);
+                .limit(240);
               if (!active || currentRequest !== requestId) return;
               if (eventResponse.error) {
                 setAgentEvents({});
