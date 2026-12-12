@@ -11,7 +11,7 @@ async function loadWorkerUtilities() {
     .replace(/^export /gm, "");
   const load = new Function(
     helpers +
-      "\nreturn { extractText, cleanText, parseUsageCounter, isReviewApproved, getCorruptionReason, validateAgentOutput, buildAgentRunOptions, getAgentOutputTokenLimit };",
+      "\nreturn { extractText, cleanText, parseUsageCounter, isReviewApproved, getCorruptionReason, validateAgentOutput, buildAgentRunOptions, getAgentOutputTokenLimit, MAX_OUTPUT_TOKENS, RETRY_OUTPUT_TOKENS };",
   );
   return load();
 }
@@ -77,7 +77,7 @@ describe("deployed Worker pure helpers", () => {
     expect(options.chat_template_kwargs.enable_thinking).toBe(false);
   });
 
-  it("uses a larger retry budget only after a truncated response", async () => {
+  it("reports the default and maximum retry token ceilings separately", async () => {\n    const { MAX_OUTPUT_TOKENS, RETRY_OUTPUT_TOKENS } = await loadWorkerUtilities();\n    expect(MAX_OUTPUT_TOKENS).toBe(1024);\n    expect(RETRY_OUTPUT_TOKENS).toBe(2048);\n  });\n\n  it("uses a larger retry budget only after a truncated response", async () => {
     const { buildAgentRunOptions, getAgentOutputTokenLimit } = await loadWorkerUtilities();
     expect(getAgentOutputTokenLimit(0, null)).toBe(1024);
     expect(getAgentOutputTokenLimit(1, { reason: "empty_output" })).toBe(1024);
