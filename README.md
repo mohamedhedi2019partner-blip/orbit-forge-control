@@ -18,7 +18,7 @@ Orbit Forge Control is a web dashboard for coordinating a four-stage AI workflow
 - GitHub Actions checks passed for the merged Activity ledger display change. Cloudflare Worker helper tests are included in the Vitest run so arithmetic validation is checked in CI.
 - The Activity page was updated to load workflow runs, agent tasks, and their lifecycle events for the signed-in user.
 - The Cloudflare Worker health endpoint reports the Workers AI engine and `paidProvidersEnabled: false`. No Manus or Claude API integration is currently active in the app.
-- The Activity page's updated display still requires verification on the live frontend after a successful Vercel deployment.
+- The latest Vercel production deployment for the merged application changes is READY. The Activity page's updated display still needs a direct visual check on the live frontend.
 
 ## Integration status
 
@@ -63,5 +63,5 @@ npm run dev
 ## Operational notes
 
 - A successful GitHub merge does not mean a successful Vercel deployment.
-- The Activity ledger display change is merged, but live frontend verification remains pending until Vercel accepts a deployment.
+- The Activity ledger display change is merged and the latest production deployment is READY; direct visual verification of the live Activity page remains pending.
 - Claude and Manus are not connected as active providers in the app. Cloudflare Workers AI currently powers the four workflow roles.
