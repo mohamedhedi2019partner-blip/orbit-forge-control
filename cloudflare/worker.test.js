@@ -11,7 +11,7 @@ async function loadWorkerUtilities() {
     .replace(/^export /gm, "");
   const load = new Function(
     helpers +
-      "\nreturn { extractText, cleanText, parseUsageCounter, isReviewApproved, getCorruptionReason, validateAgentOutput, buildAgentRunOptions, getAgentOutputTokenLimit, MAX_OUTPUT_TOKENS, RETRY_OUTPUT_TOKENS };",
+      "\nreturn { extractText, cleanText, parseUsageCounter, isReviewApproved, findArithmeticErrors, getCorruptionReason, validateAgentOutput, buildAgentRunOptions, getAgentOutputTokenLimit, MAX_OUTPUT_TOKENS, RETRY_OUTPUT_TOKENS };",
   );
   return load();
 }
@@ -37,6 +37,19 @@ describe("deployed Worker pure helpers", () => {
     expect(parseUsageCounter("-1")).toBeNull();
     expect(parseUsageCounter("1.5")).toBeNull();
     expect(parseUsageCounter("not-a-number")).toBeNull();
+  });
+
+  it("detects incorrect numeric equations before reviewer approval", async () => {
+    const { findArithmeticErrors } = await loadWorkerUtilities();
+    expect(findArithmeticErrors("5 × 5 = 25\n25 × 3.14 = 31.4")).toEqual([
+      expect.objectContaining({ expected: 78.5, reported: 31.4 }),
+    ]);
+    expect(findArithmeticErrors("5 imes 5 = 25\n25 imes 3.14 = 78.5")).toEqual([]);
+  });
+
+  it("accepts correct arithmetic and ignores symbolic equations it cannot evaluate", async () => {
+    const { findArithmeticErrors } = await loadWorkerUtilities();
+    expect(findArithmeticErrors("A = πr²\n5 × 5 = 25\n25 × 3.14 = 78.5 سم²")).toEqual([]);
   });
 
   it("accepts only explicit reviewer approval", async () => {
