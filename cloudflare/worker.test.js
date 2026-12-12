@@ -49,10 +49,10 @@ describe("deployed Worker pure helpers", () => {
 
   it("normalizes LaTeX wrappers and division/multiplication commands before checking arithmetic", async () => {
     const { findArithmeticErrors } = await loadWorkerUtilities();
-    expect(findArithmeticErrors(String.raw\`\( 78.5 \div 2 = 31.4 \) سم²\`)).toEqual([
+    expect(findArithmeticErrors("\\( 78.5 \\div 2 = 31.4 \\) سم²")).toEqual([
       expect.objectContaining({ expected: 39.25, reported: 31.4 }),
     ]);
-    expect(findArithmeticErrors(String.raw\`\( 3.14 \times 25 = 78.5 \) سم²\`)).toEqual([]);
+    expect(findArithmeticErrors("\\( 3.14 \\times 25 = 78.5 \\) سم²")).toEqual([]);
   });
 
   it("accepts correct arithmetic and ignores symbolic equations it cannot evaluate", async () => {
