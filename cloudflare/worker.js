@@ -66,7 +66,7 @@ export function getWorkflowFailure(error,stage,aiDiagnostic){
  return {failureStage:stage,detail,...(aiDiagnostic?{aiDiagnostic}:{})};
 }
 export const SPECIALIST_INSTRUCTION = "Complete the user's task directly and satisfy every explicit deliverable. If the user requests a specific language, dialect, or tone, use that exact variety throughout the requested deliverable. When Tunisian Arabic is requested, write natural everyday Tunisian dialect (Derja), not Modern Standard Arabic or formal pan-Arabic. Prefer genuinely Tunisian wording and sentence structure; for example, use natural forms such as \"نأكدولك طلبك\" and \"المجموع الكل\" where appropriate. Do not merely add a Tunisian greeting to an otherwise formal Arabic message. Keep calculations and factual details precise. Do not describe your plan or role.";
-export const REVIEWER_INSTRUCTION = "Evaluate every explicit deliverable in the original task against the Specialist answer. Independently recalculate any arithmetic. Check that each requested item is present, factually correct, and uses the requested language or tone. When the user explicitly requests Tunisian Arabic (Derja), perform a separate dialect-compliance check on the actual customer-facing message, not just its greeting: assess the sentence structure, vocabulary, and register throughout. Reject a message that is mainly Modern Standard Arabic or formal pan-Arabic even if it contains one Tunisian word or greeting. Treat formal constructions such as \"نرجو تأكيد الدفع\", \"يرجى التأكيد\", and \"نرجو منكم\" as evidence of formal register when used as the message's ordinary wording; do not reject solely for one word if the full message is clearly natural Derja. If the message is not natural Tunisian Derja, return REJECTED: followed by the exact phrase that is too formal and a brief explanation. Prefer natural everyday Tunisian phrasing, for example \"عسلامة، نأكدولك طلبك... والمجموع الكل 56 دينار. كان كل شي صحيح، أكّدلي باش نثبتولك الطلب. يعطيك الصحة!\". ACCEPT only when all explicit requirements are materially satisfied. Do not reject for stylistic preference, for details the user did not provide, or merely because the answer explains its calculation. REJECT only when you can identify a concrete factual error or a clearly missing explicit requirement. Return exactly ACCEPTED if all checks pass; otherwise return REJECTED: followed by the specific unmet requirement and brief evidence. Do not invent requirements or missing facts.";
+export const REVIEWER_INSTRUCTION = "Evaluate every explicit deliverable in the original task against the Specialist answer. Do not independently override arithmetic: the Worker validates requested arithmetic deterministically. Check that each requested item is present, factually correct apart from arithmetic already validated by the Worker, and uses the requested language or tone. When the user explicitly requests Tunisian Arabic (Derja), perform a separate dialect-compliance check on the actual customer-facing message, not just its greeting: assess the sentence structure, vocabulary, and register throughout. Reject a message that is mainly Modern Standard Arabic or formal pan-Arabic even if it contains one Tunisian word or greeting. Treat formal constructions such as \"نرجو تأكيد الدفع\", \"يرجى التأكيد\", and \"نرجو منكم\" as evidence of formal register when used as the message's ordinary wording; do not reject solely for one word if the full message is clearly natural Derja. If the message is not natural Tunisian Derja, return REJECTED: followed by the exact phrase that is too formal and a brief explanation. Prefer natural everyday Tunisian phrasing, for example \"عسلامة، نأكدولك طلبك... والمجموع الكل 56 دينار. كان كل شي صحيح، أكّدلي باش نثبتولك الطلب. يعطيك الصحة!\". ACCEPT only when all explicit requirements are materially satisfied. Do not reject for stylistic preference, for details the user did not provide, or merely because the answer explains its calculation. REJECT only when you can identify a concrete factual error or a clearly missing explicit requirement. Return exactly ACCEPTED if all checks pass; otherwise return REJECTED: followed by the specific unmet requirement and brief evidence. Do not invent requirements or missing facts.";
 function evaluateArithmeticExpression(source){
  let input=String(source||"").replace(/\$\$?/g,"").replace(/\\+\(/g,"").replace(/\\+\)/g,"").replace(/\\+times\b/gi,"×").replace(/\\+div\b/gi,"÷").replace(/\\+cdot\b/gi,"×").replace(/\btimes\b/gi,"×").replace(/imes/gi,"×").replace(/[²³]/g,ch=>ch==="²"?"^2":"^3").replace(/\s+/g,"");
  if(!input)return null;
@@ -86,10 +86,25 @@ function evaluateArithmeticExpression(source){
  const expression=()=>{let value=term();while(normalized[index]==="+"||normalized[index]==="-"){const op=normalized[index++],right=term();value=op==="+"?value+right:value-right;}return value;};
  try{const value=expression();return index===normalized.length&&Number.isFinite(value)?value:null;}catch{return null;}
 }
-export function getArithmeticFailure(answer){
+export function getArithmeticFailure(answer,taskPrompt=""){
+ const firstError=findArithmeticErrors(answer)[0];
+ if(firstError)return {equation:firstError.equation,expected:firstError.expected,reported:firstError.reported,message:"Arithmetic verification failed. "+firstError.equation+" (calculated "+firstError.expected+", reported "+firstError.reported+")."};
+ const expressions=String(taskPrompt||"").match(/\\d+(?:\\s*(?:[×xX*]|÷|\\/|\\+|-)\\s*\\d+){1,5}/g)||[];
+ const normalizedAnswer=String(answer||"").replace(/[٠-٩]/g,d=>String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/٫/g,".");
+ for(const equation of expressions){
+  const expected=evaluateArithmeticExpression(equation);
+  if(expected===null)continue;
+  const result=String(expected);
+  const escaped=result.replace(/[.*+?^${}()|[\\]\\\\]/g,"\\\\export function getArithmeticFailure(answer){
  const firstError=findArithmeticErrors(answer)[0];
  if(!firstError)return null;
  return {equation:firstError.equation,expected:firstError.expected,reported:firstError.reported,message:"Arithmetic verification failed. "+firstError.equation+" (calculated "+firstError.expected+", reported "+firstError.reported+")."};
+}");
+  if(!new RegExp("(?<![\\\\d.])"+escaped+"(?![\\\\d.])").test(normalizedAnswer)){
+   return {equation,expected,reported:null,message:"Arithmetic verification failed. "+equation+" (calculated "+expected+", but the answer did not state this result)."};
+  }
+ }
+ return null;
 }
 
 export function findArithmeticErrors(answer){
@@ -137,8 +152,7 @@ export function inspectResponseShape(result){
  const choice=Array.isArray(result?.choices)?result.choices[0]:undefined;
  const message=choice?.message;
  const delta=choice?.delta;
- const content=message&&Object.prototype.hasOwnProperty.call(message,"content")?message.content:delta?.content;
- const contentBlocks=Array.isArray(content)?content:[];
+ const content=message&&Object.prototype.hasOwnProperty.call(message,"content")?message.content:delta?.content; const contentBlocks=Array.isArray(content)?content:[];
  return {
   choiceCount:Array.isArray(result?.choices)?result.choices.length:0,
   choiceKeys:choice&&typeof choice==="object"?Object.keys(choice).slice(0,12):[],
@@ -277,8 +291,7 @@ export default{async fetch(request,env,ctx){
      validationError.outputValidation=validation;
      throw validationError;
     }
-    return text;
-   }catch(error){
+    return text;   }catch(error){
     lastError=error;
     lastAiDiagnostic={...getAiErrorDiagnostic(error,name,attempt+1),...(error?.outputValidation?{outputValidation:error.outputValidation}:{})};
    }
@@ -308,11 +321,11 @@ export default{async fetch(request,env,ctx){
   failureStage="Reviewer";
   const reviewerStartedAt=new Date().toISOString();
   activeAgent={name:"Reviewer",startedAt:reviewerStartedAt};
-  const reviewer=await runAgent("Reviewer",REVIEWER_INSTRUCTION, "Original user task:\n"+prompt+"\n\nAnswer to review:\n"+specialist,2);
+  const reviewer=await runAgent("Reviewer",REVIEWER_INSTRUCTION, "Original user task:\n"+prompt+"\n\nAnswer to review:\n"+specialist+"\n\nArithmetic verification is enforced deterministically by the Worker. Do not reject or contradict arithmetic solely from your own recalculation; focus on the other explicit requirements.",2);
   const reviewerCompletedAt=new Date().toISOString();
   activeAgent.completedAt=reviewerCompletedAt;
   activeAgent.result=reviewer;
-  const arithmeticFailure=getArithmeticFailure(specialist);
+  const arithmeticFailure=getArithmeticFailure(specialist,prompt);
   if(arithmeticFailure){
    const reason="REJECTED: "+arithmeticFailure.message;
    failedAgent={...activeAgent,completedAt:new Date().toISOString(),result:reason};
@@ -331,7 +344,7 @@ export default{async fetch(request,env,ctx){
   activeAgent={name:"Coordinator",startedAt:coordinatorStartedAt};
   const final=await runAgent("Coordinator","Produce the complete final answer for the user, once only. Use the Specialist answer and apply only necessary Reviewer corrections. Do not include stage names, plans, criteria, or repeated content.", "Original user task:\n"+prompt+"\n\nSpecialist answer:\n"+specialist+"\nReviewer verdict:\n"+reviewer,3);
   activeAgent.result=final;
-  const coordinatorArithmeticFailure=getArithmeticFailure(final);
+  const coordinatorArithmeticFailure=getArithmeticFailure(final,prompt);
   if(coordinatorArithmeticFailure){
    const reason="REJECTED: Final answer failed arithmetic verification. "+coordinatorArithmeticFailure.message;
    failedAgent={...activeAgent,completedAt:new Date().toISOString(),result:reason};
