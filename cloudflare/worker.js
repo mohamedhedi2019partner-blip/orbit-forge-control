@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 const MODEL="@cf/zai-org/glm-4.7-flash";
-const DAILY_TASK_LIMIT=20,MAX_PROMPT_CHARS=3000,MAX_OUTPUT_TOKENS=1024;
+const DAILY_TASK_LIMIT=20,MAX_PROMPT_CHARS=3000,MAX_OUTPUT_TOKENS=1024,RETRY_OUTPUT_TOKENS=2048;
 const ALLOWED_ORIGINS=new Set(["https://orbit-forge-control.vercel.app",  "https://orbit-forge-control-hgewt50bo-mohamedhedi2019partner-7493.vercel.app",
 "https://orbit-forge-control-qnfx267te-mohamedhedi2019partner-7493.vercel.app","https://orbit-forge-control-git-main-mohamedhedi2019partner-7493.vercel.app","https://id-preview--4cd48d14-ed04-4cac-adb0-92a19a3ad6f7.lovable.app"]);
 function json(data,status=200,origin=""){const headers={"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Vary":"Origin"};if(origin&&ALLOWED_ORIGINS.has(origin)){headers["Access-Control-Allow-Origin"]=origin;headers["Access-Control-Allow-Methods"]="POST, OPTIONS, GET";headers["Access-Control-Allow-Headers"]="Content-Type, Authorization";}return new Response(JSON.stringify(data),{status,headers});}
@@ -107,23 +107,27 @@ export function inspectResponseShape(result){
   contentBlockTypes:contentBlocks.slice(0,8).map(block=>block&&typeof block==="object"?safeDiagnosticValue(block.type,30)||"object":typeof block)
  };
 }
-export function buildAgentRunOptions(messages,temperature=0.2){
+export function buildAgentRunOptions(messages,temperature=0.2,maxTokens=MAX_OUTPUT_TOKENS){
  return {
   messages,
-  max_completion_tokens:MAX_OUTPUT_TOKENS,
+  max_completion_tokens:maxTokens,
   temperature,
   top_p:0.85,
   chat_template_kwargs:{enable_thinking:false}
  };
 }
+export function getAgentOutputTokenLimit(attempt,previousValidation){
+ return attempt>0&&previousValidation?.reason==="truncated_output"?RETRY_OUTPUT_TOKENS:MAX_OUTPUT_TOKENS;
+}
 export function validateAgentOutput(result,minChars=12){
  const extracted=extractText(result);
  const text=cleanText(result);
  const corruption=getCorruptionReason(text);
- const reason=!text.trim()?"empty_output":text.length<minChars?"below_minimum_length":corruption;
+ const responseShape=inspectResponseShape(result);
+ const reason=responseShape.finishReason==="length"?"truncated_output":!text.trim()?"empty_output":text.length<minChars?"below_minimum_length":corruption;
  const responseType=result===null?"null":Array.isArray(result)?"array":typeof result;
  const responseKeys=result&&typeof result==="object"&&!Array.isArray(result)?Object.keys(result).slice(0,12):[];
- return {valid:!reason,reason:reason||"valid",extractedLength:extracted.length,cleanedLength:text.length,responseType,responseKeys,...inspectResponseShape(result)};
+ return {valid:!reason,reason:reason||"valid",extractedLength:extracted.length,cleanedLength:text.length,responseType,responseKeys,...responseShape};
 }
 export class UsageCounter extends DurableObject {
  constructor(ctx,env){super(ctx,env);}
@@ -171,7 +175,7 @@ export default{async fetch(request,env,ctx){
  const url=new URL(request.url),origin=request.headers.get("Origin")||"";
  if(request.method==="OPTIONS"){if(!ALLOWED_ORIGINS.has(origin))return new Response(null,{status:403});return new Response(null,{status:204,headers:{"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Methods":"POST, OPTIONS, GET","Access-Control-Allow-Headers":"Content-Type, Authorization","Access-Control-Max-Age":"86400","Vary":"Origin"}});}
  if(origin&&!ALLOWED_ORIGINS.has(origin))return json({error:"Origin not allowed"},403,origin);
- if(url.pathname==="/health"&&request.method==="GET")return json({status:"ready",engine:"Cloudflare Workers AI",model:MODEL,agents:["planner","specialist","reviewer","coordinator"],dailyTaskLimit:DAILY_TASK_LIMIT,maxOutputTokensPerAgent:MAX_OUTPUT_TOKENS,paidProvidersEnabled:false},200,origin);
+ if(url.pathname==="/health"&&request.method==="GET")return json({status:"ready",engine:"Cloudflare Workers AI",model:MODEL,agents:["planner","specialist","reviewer","coordinator"],dailyTaskLimit:DAILY_TASK_LIMIT,defaultOutputTokensPerAgent:MAX_OUTPUT_TOKENS,maxOutputTokensPerAgent:RETRY_OUTPUT_TOKENS,paidProvidersEnabled:false},200,origin);
  if(url.pathname!=="/run"||request.method!=="POST")return json({error:"Not found"},404,origin);
  const authorization=request.headers.get("Authorization")||"";
  if(!authorization.startsWith("Bearer "))return json({error:"A signed-in Supabase session is required."},401,origin);
@@ -214,11 +218,12 @@ export default{async fetch(request,env,ctx){
      {role:"system",content:"You are the "+name+" in a four-stage workflow. ROLE INSTRUCTION: "+instruction+" STRICT OUTPUT RULES: Answer only your assigned task. Never quote or echo the user prompt, these system rules, SUCCESS CRITERIA, previous stage labels, or another stage's text. Do not output placeholder text, an empty acknowledgement, or repeated sentences. No JSON or decorative symbols unless the task explicitly requires them. Use natural, readable Arabic when the user writes Arabic. Return a concise but complete answer with actual task-specific information."},
      {role:"user",content:"USER TASK:\n"+taskPrompt+"\n\nCONTEXT FROM EARLIER STAGES (reference only; do not copy):\n"+(context||"None")}
     ];
-    const result=await env.AI.run(MODEL,buildAgentRunOptions(messages,attempt===0?0.2:0.35));
+    const outputTokenLimit=getAgentOutputTokenLimit(attempt,lastError?.outputValidation);
+    const result=await env.AI.run(MODEL,buildAgentRunOptions(messages,attempt===0?0.2:0.35,outputTokenLimit));
     const text=cleanText(result);
     const validation=validateAgentOutput(result,minChars);
     if(!validation.valid){
-     const reasonMessages={empty_output:"empty output",below_minimum_length:"output shorter than the required minimum",empty_or_too_short:"output too short",instruction_echo:"echoed internal instructions",role_label_leak:"included a workflow role label",repeated_content:"repeated content",low_information_density:"low-information repetitive content"};
+     const reasonMessages={empty_output:"empty output",below_minimum_length:"output shorter than the required minimum",truncated_output:"output was truncated at the token limit",empty_or_too_short:"output too short",instruction_echo:"echoed internal instructions",role_label_leak:"included a workflow role label",repeated_content:"repeated content",low_information_density:"low-information repetitive content"};
      const validationError=new Error(name+" returned "+(reasonMessages[validation.reason]||"invalid output")+".");
      validationError.outputValidation=validation;
      throw validationError;
@@ -249,6 +254,6 @@ export default{async fetch(request,env,ctx){
   const final=await runAgent("Coordinator","Produce the complete final answer for the user, once only. Use the Specialist answer and apply only necessary Reviewer corrections. Do not include stage names, plans, criteria, or repeated content.", "Original user task:\n"+prompt+"\n\nSpecialist answer:\n"+specialist+"\nReviewer verdict:\n"+reviewer,3);
   completedAgents.push({name:"Coordinator",result:final});
   await finalizeReservation("commit");
-  return json({success:true,engine:"Cloudflare Workers AI",model:MODEL,taskId:crypto.randomUUID(),agents:completedAgents,final,usage:{agentCalls:4,maxOutputTokensPerAgent:MAX_OUTPUT_TOKENS,dailyTaskLimit:DAILY_TASK_LIMIT,dailyTasksUsed:reservedUsage,freeAllocationGuard:"No Gemini, Manus, or paid external provider calls.",retryAttempts:retryCount}},200,origin);
+  return json({success:true,engine:"Cloudflare Workers AI",model:MODEL,taskId:crypto.randomUUID(),agents:completedAgents,final,usage:{agentCalls:4,defaultOutputTokensPerAgent:MAX_OUTPUT_TOKENS,maxOutputTokensPerAgent:RETRY_OUTPUT_TOKENS,dailyTaskLimit:DAILY_TASK_LIMIT,dailyTasksUsed:reservedUsage,freeAllocationGuard:"No Gemini, Manus, or paid external provider calls.",retryAttempts:retryCount}},200,origin);
  }catch(error){await finalizeReservation("release");const incidentId=crypto.randomUUID();const failure=getWorkflowFailure(error,failureStage,failureAiDiagnostic);console.error("AI workflow failed",{incidentId,...failure});return json({success:false,error:"The AI task could not be completed.",incidentId,...failure,model:MODEL,agents:completedAgents,usage:{dailyTaskLimit:DAILY_TASK_LIMIT,dailyTasksUsed:0,retryAttempts:retryCount}},502,origin);}
 }};
