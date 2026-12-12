@@ -332,7 +332,7 @@ export default{async fetch(request,env,ctx){
   activeAgent={name:"Reviewer",startedAt:reviewerStartedAt};
   const reviewerTask=maskArithmeticForReviewer(prompt,prompt);
   const reviewerAnswer=maskArithmeticForReviewer(specialist,prompt,true);
-  const reviewer=await runAgent("Reviewer",REVIEWER_INSTRUCTION, "Original user task (arithmetic redacted; Worker validates it):\\n"+reviewerTask+"\\n\\nAnswer to review (verified arithmetic redacted):\\n"+reviewerAnswer+"\\n\\nArithmetic verification is enforced deterministically by the Worker. The arithmetic expression and its verified result have been redacted from this review. Do not assess, infer, reject, or contradict arithmetic. Focus only on the remaining explicit requirements.",2,reviewerTask);
+  const reviewer=await runAgent("Reviewer",REVIEWER_INSTRUCTION, "Original user task (arithmetic redacted; Worker validates it):\n"+reviewerTask+"\n\nAnswer to review (verified arithmetic redacted):\n"+reviewerAnswer+"\n\nArithmetic verification is enforced deterministically by the Worker. The arithmetic expression and its verified result have been redacted from this review. Do not assess, infer, reject, or contradict arithmetic. Focus only on the remaining explicit requirements.",2,reviewerTask);
   const reviewerCompletedAt=new Date().toISOString();
   activeAgent.completedAt=reviewerCompletedAt;
   activeAgent.result=reviewer;
