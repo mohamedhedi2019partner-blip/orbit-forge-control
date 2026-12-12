@@ -100,7 +100,6 @@ export function buildCompletedAgentLedger(
         from_status: null,
         to_status: "queued",
         details: { role },
-        created_at: timing.startedAt,
       },
       {
         user_id: userId,
@@ -118,7 +117,6 @@ export function buildCompletedAgentLedger(
         from_status: "in_progress",
         to_status: "completed",
         details: { provider: "cloudflare_workers_ai" },
-        created_at: timing.completedAt,
       },
     ];
   });
