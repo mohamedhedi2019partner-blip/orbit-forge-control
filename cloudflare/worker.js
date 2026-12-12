@@ -86,6 +86,12 @@ function evaluateArithmeticExpression(source){
  const expression=()=>{let value=term();while(normalized[index]==="+"||normalized[index]==="-"){const op=normalized[index++],right=term();value=op==="+"?value+right:value-right;}return value;};
  try{const value=expression();return index===normalized.length&&Number.isFinite(value)?value:null;}catch{return null;}
 }
+export function getArithmeticFailure(answer){
+ const firstError=findArithmeticErrors(answer)[0];
+ if(!firstError)return null;
+ return {equation:firstError.equation,expected:firstError.expected,reported:firstError.reported,message:"Arithmetic verification failed. "+firstError.equation+" (calculated "+firstError.expected+", reported "+firstError.reported+")."};
+}
+
 export function findArithmeticErrors(answer){
  const errors=[];
  for(const rawLine of String(answer||"").split(/\r?\n/)){
@@ -298,10 +304,9 @@ export default{async fetch(request,env,ctx){
   const reviewerCompletedAt=new Date().toISOString();
   activeAgent.completedAt=reviewerCompletedAt;
   activeAgent.result=reviewer;
-  const arithmeticErrors=findArithmeticErrors(specialist);
-  if(arithmeticErrors.length){
-   const firstError=arithmeticErrors[0];
-   const reason="REJECTED: Arithmetic verification failed. "+firstError.equation+" (calculated "+firstError.expected+", reported "+firstError.reported+").";
+  const arithmeticFailure=getArithmeticFailure(specialist);
+  if(arithmeticFailure){
+   const reason="REJECTED: "+arithmeticFailure.message;
    failedAgent={...activeAgent,completedAt:new Date().toISOString(),result:reason};
    activeAgent=null;
    throw new Error("Reviewer rejected the Specialist answer: "+reason.slice(0,180));
@@ -317,6 +322,14 @@ export default{async fetch(request,env,ctx){
   const coordinatorStartedAt=new Date().toISOString();
   activeAgent={name:"Coordinator",startedAt:coordinatorStartedAt};
   const final=await runAgent("Coordinator","Produce the complete final answer for the user, once only. Use the Specialist answer and apply only necessary Reviewer corrections. Do not include stage names, plans, criteria, or repeated content.", "Original user task:\n"+prompt+"\n\nSpecialist answer:\n"+specialist+"\nReviewer verdict:\n"+reviewer,3);
+  activeAgent.result=final;
+  const coordinatorArithmeticFailure=getArithmeticFailure(final);
+  if(coordinatorArithmeticFailure){
+   const reason="REJECTED: Final answer failed arithmetic verification. "+coordinatorArithmeticFailure.message;
+   failedAgent={...activeAgent,completedAt:new Date().toISOString(),result:reason};
+   activeAgent=null;
+   throw new Error("Coordinator final answer rejected: "+reason.slice(0,180));
+  }
   const coordinatorCompletedAt=new Date().toISOString();
   completedAgents.push({name:"Coordinator",result:final,startedAt:coordinatorStartedAt,completedAt:coordinatorCompletedAt});
   activeAgent=null;
