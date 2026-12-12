@@ -1,34 +1,65 @@
-# Welcome to your Lovable project
+# Orbit Forge Control
 
-This project was built with [Lovable](https://lovable.dev).
+Orbit Forge Control is a web dashboard for coordinating a four-stage AI workflow and tracking integrations, workflow runs, and persisted agent activity.
 
-## Build with Lovable
+## Current architecture
 
-Open your project in the [Lovable editor](https://lovable.dev) and keep building.
+- **Frontend:** TanStack Start, React, TypeScript, and Tailwind CSS.
+- **AI workflow:** Cloudflare Worker `orbit-forge-ai`, using Cloudflare Workers AI with the `@cf/zai-org/glm-4.7-flash` model.
+- **Workflow roles:** Planner, Specialist, Reviewer, and Coordinator. These are four sequential roles using the same configured model, not four independent model providers.
+- **Authentication and persistence:** Supabase Auth and Postgres. Workflow history, agent tasks, agent task events, and activity logs are stored in Supabase.
+- **Hosting:** Frontend deployment is managed through Vercel; the AI Worker is hosted on Cloudflare.
 
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: connect the project to GitHub and every change made in Lovable is committed straight to your repository.
-- **Full ownership**: this code is yours. Push to your repository and your changes sync back into Lovable, ready for your next prompt.
+## Verified status (2026-12-12)
+
+- A real end-to-end workflow test completed for all four roles. The test task was a circle-area calculation; the Reviewer returned `ACCEPTED`.
+- The app displayed usage as 2 of 20 daily tasks used after that test. This is a historical test observation, not a live usage counter.
+- The persisted ledger was inspected in Supabase and contained agent task and lifecycle event records.
+- GitHub Actions checks passed for the merged Activity ledger display change.
+- The Activity page was updated to load workflow runs, agent tasks, and their lifecycle events for the signed-in user.
+- The Cloudflare Worker health endpoint reports the Workers AI engine and `paidProvidersEnabled: false`. No Manus or Claude API integration is currently active in the app.
+- The Activity page's updated display still requires verification on the live frontend after a successful Vercel deployment.
+
+## Integration status
+
+The Integrations page distinguishes between:
+- **Verified:** exercised from within the app.
+- **Configured:** credentials/backend connection are present, but not every feature has been independently tested.
+- **Not verified:** no working in-app integration has been established.
+
+A connected ChatGPT connector, a GitHub repository connection, or a hosting deployment does not by itself mean that the corresponding provider has an API integration inside this application.
+
+## Data and security
+
+- Supabase is connected to the application for authentication and persisted workflow data.
+- The browser uses a Supabase publishable key; privileged service-role credentials must remain server-side and must never be exposed in frontend code.
+- Supabase row-level security (RLS) is enabled on the application ledger tables; user-owned rows are restricted by `auth.uid()`. The current Supabase security advisor reports that leaked-password protection is disabled. This account-level Auth setting remains a recommended manual security improvement and has not been changed.
+- The Worker requires a valid Supabase bearer session before accepting workflow execution requests.
+- Daily usage protection is implemented through a Cloudflare Durable Object counter.
+- Do not run live AI workflows, paid-provider calls, or deployment operations without explicit approval.
 
 ## Development
 
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+Requirements: Node.js and npm.
 
 ```sh
-git clone <this-repository-url>
-cd <repository-name>
-npm i
+git clone https://github.com/mohamedhedi2019partner-blip/orbit-forge-control.git
+cd orbit-forge-control
+npm ci
+npm run test
+npm run build
 npm run dev
 ```
 
-## Built with
+## Project routes
 
-- TanStack Start
-- TypeScript
-- React
-- Tailwind CSS
+- `/` — overview
+- `/integrations` — integration connection status and setup notes
+- `/workflows` — workflow overview
+- `/activity` — persisted workflow and agent activity history
 
-## AI Hub — architecture & next steps
-- Routes: `/` overview, `/integrations`, `/workflows`, `/activity` (src/routes).
-- Data: `src/lib/hub-data.ts` (static; no backend yet). All integrations are "Not verified".
-- To connect a provider: 1) store its keys as server secrets in Lovable (Project Settings → Secrets), never in chat or code; 2) add `src/lib/<provider>.functions.ts` with a read-only health check; 3) OAuth providers (Figma, Canva, GitHub App) need a callback route under `src/routes/api/public/`; 4) only after the health check passes, mark it verified and record real events (needs a database such as Lovable Cloud).
+## Operational notes
+
+- A successful GitHub merge does not mean a successful Vercel deployment.
+- The Activity ledger display change is merged, but live frontend verification remains pending until Vercel accepts a deployment.
+- Claude and Manus are not connected as active providers in the app. Cloudflare Workers AI currently powers the four workflow roles.
