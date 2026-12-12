@@ -17,6 +17,7 @@ export interface LedgerTaskRow {
   model: string | null;
   status: "completed";
   attempt: number;
+  started_at: string;
   input: { workflow_run_id: string; context_source: "workflow_input" | "parent_task" };
   output: { text: string };
   created_at: string;
@@ -27,9 +28,9 @@ export interface LedgerTaskRow {
 export interface LedgerEventRow {
   user_id: string;
   task_id: string;
-  event_type: "assigned" | "completed";
-  from_status: "queued" | null;
-  to_status: "queued" | "completed";
+  event_type: "assigned" | "started" | "completed";
+  from_status: "queued" | "in_progress" | null;
+  to_status: "queued" | "in_progress" | "completed";
   details: Record<string, string>;
 }
 
@@ -51,7 +52,8 @@ export function buildCompletedAgentLedger(
   if (!Array.isArray(workerResult.agents) || workerResult.agents.length !== TASK_ROLES.length) {
     return null;
   }
-  const byRole = new Map<TaskRole, string>();
+  const now = options.now ?? new Date().toISOString();
+  const byRole = new Map<TaskRole, { text: string; startedAt: string; completedAt: string }>();
   for (const item of workerResult.agents) {
     if (!item || typeof item !== "object" || Array.isArray(item)) return null;
     const agent = item as Record<string, unknown>;
@@ -59,11 +61,12 @@ export function buildCompletedAgentLedger(
     if (!role || typeof agent.result !== "string" || !agent.result.trim() || byRole.has(role)) {
       return null;
     }
-    byRole.set(role, agent.result);
+    const startedAt = typeof agent.startedAt === "string" && Number.isFinite(Date.parse(agent.startedAt)) ? agent.startedAt : now;
+    const completedAt = typeof agent.completedAt === "string" && Number.isFinite(Date.parse(agent.completedAt)) ? agent.completedAt : now;
+    byRole.set(role, { text: agent.result, startedAt, completedAt });
   }
   if (byRole.size !== TASK_ROLES.length) return null;
 
-  const now = options.now ?? new Date().toISOString();
   const createId = options.createId ?? (() => crypto.randomUUID());
   const ids = TASK_ROLES.map(() => createId());
   const model = typeof workerResult.model === "string" ? workerResult.model.slice(0, 120) : null;
@@ -81,29 +84,40 @@ export function buildCompletedAgentLedger(
       workflow_run_id: runId,
       context_source: index === 0 ? "workflow_input" : "parent_task",
     },
-    output: { text: (byRole.get(role) as string).slice(0, 5000) },
-    created_at: now,
-    completed_at: now,
-    updated_at: now,
+    output: { text: (byRole.get(role) as { text: string }).text.slice(0, 5000) },
+    created_at: (byRole.get(role) as { startedAt: string }).startedAt,
+    started_at: (byRole.get(role) as { startedAt: string }).startedAt,
+    completed_at: (byRole.get(role) as { completedAt: string }).completedAt,
+    updated_at: (byRole.get(role) as { completedAt: string }).completedAt,
   }));
-  const events = TASK_ROLES.flatMap((role, index): LedgerEventRow[] => [
-    {
-      user_id: userId,
-      task_id: ids[index],
-      event_type: "assigned",
-      from_status: null,
-      to_status: "queued",
-      details: { role },
-    },
-    {
-      user_id: userId,
-      task_id: ids[index],
-      event_type: "completed",
-      from_status: "queued",
-      to_status: "completed",
-      details: { provider: "cloudflare_workers_ai" },
-    },
-  ]);
+  const events = TASK_ROLES.flatMap((role, index): LedgerEventRow[] => {
+    return [
+      {
+        user_id: userId,
+        task_id: ids[index],
+        event_type: "assigned",
+        from_status: null,
+        to_status: "queued",
+        details: { role },
+      },
+      {
+        user_id: userId,
+        task_id: ids[index],
+        event_type: "started",
+        from_status: "queued",
+        to_status: "in_progress",
+        details: { role },
+      },
+      {
+        user_id: userId,
+        task_id: ids[index],
+        event_type: "completed",
+        from_status: "in_progress",
+        to_status: "completed",
+        details: { provider: "cloudflare_workers_ai" },
+      },
+    ];
+  });
   return { tasks, events };
 }
 
