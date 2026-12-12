@@ -30,6 +30,11 @@ describe("deployed Worker pure helpers", () => {
     expect(cleanText("  **clean**\u200B  text  ")).toBe("clean text");
   });
 
+  it("preserves asterisk multiplication when cleaning model output", async () => {
+    const { cleanText } = await loadWorkerUtilities();
+    expect(cleanText("3 * 4 = 12")).toBe("3 * 4 = 12");
+  });
+
   it("keeps usage counters non-negative safe integers only", async () => {
     const { parseUsageCounter } = await loadWorkerUtilities();
     expect(parseUsageCounter(null)).toBe(0);
@@ -45,6 +50,19 @@ describe("deployed Worker pure helpers", () => {
       expect.objectContaining({ expected: 78.5, reported: 31.4 }),
     ]);
     expect(findArithmeticErrors("5 imes 5 = 25\n25 imes 3.14 = 78.5")).toEqual([]);
+  });
+
+  it("detects numeric-leading equations, numbered list equations, and labelled chained equations", async () => {
+    const { findArithmeticErrors } = await loadWorkerUtilities();
+    expect(findArithmeticErrors("25 × 3.14 = 31.4")).toEqual([expect.objectContaining({ expected: 78.5, reported: 31.4 })]);
+    expect(findArithmeticErrors("1. 25 × 3.14 = 31.4")).toEqual([expect.objectContaining({ expected: 78.5, reported: 31.4 })]);
+    expect(findArithmeticErrors("المساحة = 3.14 × 25 = 15.7 سم²")).toEqual([expect.objectContaining({ expected: 78.5, reported: 15.7 })]);
+  });
+
+  it("uses standard unary-minus and exponent precedence", async () => {
+    const { findArithmeticErrors } = await loadWorkerUtilities();
+    expect(findArithmeticErrors("-2^2 = -4")).toEqual([]);
+    expect(findArithmeticErrors("(-2)^2 = 4")).toEqual([]);
   });
 
   it("rejects incorrect arithmetic in the Coordinator final answer", async () => {
