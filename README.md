@@ -13,9 +13,9 @@ Orbit Forge Control is a web dashboard for coordinating a four-stage AI workflow
 ## Verified status (2026-12-12)
 
 - A real end-to-end workflow test completed for all four roles. The test task was a circle-area calculation; the Reviewer returned `ACCEPTED`.
-- The app displayed usage as 2 of 20 daily tasks used after that test. This is a historical test observation, not a live usage counter.
+- Daily usage protection applies a project-wide cap of 20 tasks and a per-account cap of 10; the app displays these counters separately.
 - The persisted ledger was inspected in Supabase and contained agent task and lifecycle event records.
-- GitHub Actions checks passed for the merged Activity ledger display change.
+- GitHub Actions checks passed for the merged Activity ledger display change. Cloudflare Worker helper tests are included in the Vitest run so arithmetic validation is checked in CI.
 - The Activity page was updated to load workflow runs, agent tasks, and their lifecycle events for the signed-in user.
 - The Cloudflare Worker health endpoint reports the Workers AI engine and `paidProvidersEnabled: false`. No Manus or Claude API integration is currently active in the app.
 - The Activity page's updated display still requires verification on the live frontend after a successful Vercel deployment.
@@ -56,7 +56,9 @@ npm run dev
 - `/` — overview
 - `/integrations` — integration connection status and setup notes
 - `/workflows` — workflow overview
+- `/run` — sign in and execute the four-stage AI workflow
 - `/activity` — persisted workflow and agent activity history
+- `/setup` — Google OAuth setup guidance
 
 ## Operational notes
 
