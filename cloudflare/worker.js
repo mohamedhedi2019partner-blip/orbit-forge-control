@@ -65,7 +65,7 @@ export function getWorkflowFailure(error,stage,aiDiagnostic){
  const detail=safeDiagnosticValue(error?.message||error||"unknown",240);
  return {failureStage:stage,detail,...(aiDiagnostic?{aiDiagnostic}:{})};
 }
-export const REVIEWER_INSTRUCTION = "Evaluate every explicit deliverable in the original task against the Specialist answer. Independently recalculate any arithmetic. Check that each requested item is present, factually correct, and uses the requested language or tone. ACCEPT the answer when all explicit requirements are materially satisfied. Do not reject for stylistic preference, for details the user did not provide, or merely because the answer explains its calculation. REJECT only when you can identify a concrete factual error or a clearly missing explicit requirement. Return exactly ACCEPTED if all checks pass; otherwise return REJECTED: followed by the specific unmet requirement and brief evidence. Do not invent requirements or missing facts.";
+export const SPECIALIST_INSTRUCTION = "Complete the user's task directly and satisfy every explicit deliverable. If the user requests a specific language, dialect, or tone, use that exact variety throughout the requested deliverable. When Tunisian Arabic is requested, write natural everyday Tunisian dialect (Derja), not Modern Standard Arabic or formal pan-Arabic. Prefer genuinely Tunisian wording and sentence structure; for example, use natural forms such as \"نأكدولك طلبك\" and \"المجموع الكل\" where appropriate. Do not merely add a Tunisian greeting to an otherwise formal Arabic message. Keep calculations and factual details precise. Do not describe your plan or role.";\nexport const REVIEWER_INSTRUCTION = "Evaluate every explicit deliverable in the original task against the Specialist answer. Independently recalculate any arithmetic. Check that each requested item is present, factually correct, and uses the requested language or tone. ACCEPT the answer when all explicit requirements are materially satisfied. Do not reject for stylistic preference, for details the user did not provide, or merely because the answer explains its calculation. REJECT only when you can identify a concrete factual error or a clearly missing explicit requirement. Return exactly ACCEPTED if all checks pass; otherwise return REJECTED: followed by the specific unmet requirement and brief evidence. Do not invent requirements or missing facts.";
 export function isReviewApproved(s){
  return /^\s*(?:ACCEPTED\b|مقبول(?:\s|$|[،.!؟:]))/i.test(String(s||""));
 }
@@ -237,7 +237,7 @@ export default{async fetch(request,env,ctx){
   const planner=await runAgent("Planner","Give a plan in at most 3 short bullet points. Do not write generic success criteria.", "",20);
   completedAgents.push({name:"Planner",result:planner});
   failureStage="Specialist";
-  const specialist=await runAgent("Specialist","Do the task and provide the actual requested answer in complete sentences. Do not describe the plan or your role.",planner,3);
+  const specialist=await runAgent("Specialist",SPECIALIST_INSTRUCTION,planner,3);
   completedAgents.push({name:"Specialist",result:specialist});
   failureStage="Reviewer";
   const reviewer=await runAgent("Reviewer",REVIEWER_INSTRUCTION, "Original user task:\n"+prompt+"\n\nAnswer to review:\n"+specialist,2);
