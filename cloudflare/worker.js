@@ -89,18 +89,13 @@ function evaluateArithmeticExpression(source){
 export function getArithmeticFailure(answer,taskPrompt=""){
  const firstError=findArithmeticErrors(answer)[0];
  if(firstError)return {equation:firstError.equation,expected:firstError.expected,reported:firstError.reported,message:"Arithmetic verification failed. "+firstError.equation+" (calculated "+firstError.expected+", reported "+firstError.reported+")."};
- const expressions=String(taskPrompt||"").match(/\\d+(?:\\s*(?:[×xX*]|÷|\\/|\\+|-)\\s*\\d+){1,5}/g)||[];
+ const expressions=String(taskPrompt||"").match(/\d+(?:\s*(?:[×xX*]|÷|\/|\+|-)\s*\d+){1,5}/g)||[];
  const normalizedAnswer=String(answer||"").replace(/[٠-٩]/g,d=>String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/٫/g,".");
+ const numericTokens=normalizedAnswer.match(/(?:\d+(?:\.\d+)?|\.\d+)/g)||[];
  for(const equation of expressions){
   const expected=evaluateArithmeticExpression(equation);
   if(expected===null)continue;
-  const result=String(expected);
-  const escaped=result.replace(/[.*+?^${}()|[\\]\\\\]/g,"\\\\export function getArithmeticFailure(answer){
- const firstError=findArithmeticErrors(answer)[0];
- if(!firstError)return null;
- return {equation:firstError.equation,expected:firstError.expected,reported:firstError.reported,message:"Arithmetic verification failed. "+firstError.equation+" (calculated "+firstError.expected+", reported "+firstError.reported+")."};
-}");
-  if(!new RegExp("(?<![\\\\d.])"+escaped+"(?![\\\\d.])").test(normalizedAnswer)){
+  if(!numericTokens.includes(String(expected))){
    return {equation,expected,reported:null,message:"Arithmetic verification failed. "+equation+" (calculated "+expected+", but the answer did not state this result)."};
   }
  }
