@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 // @ts-ignore Cloudflare Worker module is plain JavaScript.
-import { cleanText, extractText, getAiErrorDiagnostic, getWorkflowFailure, isReviewApproved, looksCorrupt, parseUsageCounter, UsageCounter, validateAgentOutput, buildAgentRunOptions, inspectResponseShape, REVIEWER_INSTRUCTION } from "../../cloudflare/worker.js";
+import { cleanText, extractText, getAiErrorDiagnostic, getWorkflowFailure, isReviewApproved, looksCorrupt, parseUsageCounter, UsageCounter, validateAgentOutput, buildAgentRunOptions, inspectResponseShape, REVIEWER_INSTRUCTION, SPECIALIST_INSTRUCTION } from "../../cloudflare/worker.js";
 
 describe("Cloudflare Worker output validation", () => {
   it("extracts the documented response field", () => {
@@ -78,6 +78,13 @@ describe("Cloudflare Worker output validation", () => {
       detail: "Planner failed",
       aiDiagnostic: { agent: "Planner", attempt: 1, message: "upstream timeout" },
     });
+  });
+
+  it("gives Specialist explicit instructions to honor the requested dialect naturally", () => {
+    expect(SPECIALIST_INSTRUCTION).toContain("specific language, dialect, or tone");
+    expect(SPECIALIST_INSTRUCTION).toContain("natural everyday Tunisian dialect");
+    expect(SPECIALIST_INSTRUCTION).toContain("not Modern Standard Arabic");
+    expect(SPECIALIST_INSTRUCTION).toContain("Do not merely add a Tunisian greeting");
   });
 
   it("gives Reviewer an evidence-based rubric and preserves actionable rejection reasons", () => {
