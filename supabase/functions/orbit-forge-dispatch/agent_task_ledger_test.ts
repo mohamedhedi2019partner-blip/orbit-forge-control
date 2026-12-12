@@ -114,7 +114,6 @@ Deno.test("does not report success when the atomic storage call throws", async (
   assertEquals(saved, false);
 });
 
-
 Deno.test("records completed stages before a failed Reviewer without inventing later stages", () => {
   let nextId = 0;
   const payload = buildFailedAgentLedger("user-1", "run-failed", {
@@ -166,4 +165,14 @@ Deno.test("persists the partial task chain and failure event in one atomic call"
   }, { createId: (() => { let i = 0; return () => `id-${++i}`; })() });
   assertEquals(saved, true);
   assertEquals(calls, [{ tasks: 3, events: 6 }]);
+});
+
+Deno.test("migration adds an index for the agent_task_events user_id foreign key", async () => {
+  const migration = await Deno.readTextFile(
+    new URL("../../migrations/20261212120000_index_agent_task_events_user_id.sql", import.meta.url),
+  );
+  assertEquals(
+    /create index if not exists agent_task_events_user_id_idx\s+on public\.agent_task_events\s*\(user_id\)\s*;/i.test(migration),
+    true,
+  );
 });
