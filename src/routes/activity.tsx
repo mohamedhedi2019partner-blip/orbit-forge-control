@@ -204,7 +204,7 @@ function ActivityPage() {
 
       <section className="mb-8">
         <h2 className="mb-3 text-lg font-semibold">سجل تشغيل المهام</h2>
-        {ledgerError && <p role="status" className="mb-3 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">{ledgerError}</p>}
+        {ledgerError && <p role="status" className="mb-3 rounded-lg border border-border bg-secondary p-3 text-sm">{ledgerError}</p>}
         {loading ? <p className="text-sm text-muted-foreground">جارٍ تحميل سجلّ المهام…</p>
           : hasSession === true && !loadError && runs.length === 0
             ? <EmptyState title="ما فماش عمليات مسجّلة">عمليات الفريق الحقيقية ستظهر هنا.</EmptyState>
