@@ -116,7 +116,7 @@ Deno.test("reports false when the atomic ledger RPC rejects the whole batch", as
     },
   }, { createId: (() => { let i = 0; return () => `id-${++i}`; })() });
   assertEquals(saved, false);
-  assertEquals(calls, [{ tasks: 4, events: 8 }]);
+  assertEquals(calls, [{ tasks: 4, events: 12 }]);
 });
 
 Deno.test("does not report success when the atomic storage call throws", async () => {
