@@ -52,6 +52,7 @@ export function buildCompletedAgentLedger(
   if (!Array.isArray(workerResult.agents) || workerResult.agents.length !== TASK_ROLES.length) {
     return null;
   }
+  const now = options.now ?? new Date().toISOString();
   const byRole = new Map<TaskRole, { text: string; startedAt: string; completedAt: string }>();
   for (const item of workerResult.agents) {
     if (!item || typeof item !== "object" || Array.isArray(item)) return null;
@@ -66,7 +67,6 @@ export function buildCompletedAgentLedger(
   }
   if (byRole.size !== TASK_ROLES.length) return null;
 
-  const now = options.now ?? new Date().toISOString();
   const createId = options.createId ?? (() => crypto.randomUUID());
   const ids = TASK_ROLES.map(() => createId());
   const model = typeof workerResult.model === "string" ? workerResult.model.slice(0, 120) : null;
