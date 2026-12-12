@@ -188,5 +188,5 @@ Deno.test("persists the partial task chain and failure event in one atomic call"
     },
   }, { createId: (() => { let i = 0; return () => `id-${++i}`; })() });
   assertEquals(saved, true);
-  assertEquals(calls, [{ tasks: 3, events: 6 }]);
+  assertEquals(calls, [{ tasks: 3, events: 9 }]);
 });
