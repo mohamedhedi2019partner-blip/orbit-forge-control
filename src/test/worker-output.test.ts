@@ -97,6 +97,15 @@ describe("Cloudflare Worker output validation", () => {
     expect(isReviewApproved("REJECTED: total is incorrect")).toBe(false);
   });
 
+  it("requires Reviewer to audit the full Tunisian Derja message, not only its greeting", () => {
+    expect(REVIEWER_INSTRUCTION).toContain("separate dialect-compliance check");
+    expect(REVIEWER_INSTRUCTION).toContain("not just its greeting");
+    expect(REVIEWER_INSTRUCTION).toContain("mainly Modern Standard Arabic");
+    expect(REVIEWER_INSTRUCTION).toContain("نرجو تأكيد الدفع");
+    expect(REVIEWER_INSTRUCTION).toContain("exact phrase that is too formal");
+    expect(REVIEWER_INSTRUCTION).toContain("natural everyday Tunisian phrasing");
+  });
+
   it("accepts only an explicit reviewer approval", () => {
     expect(isReviewApproved("ACCEPTED: complete answer")).toBe(true);
     expect(isReviewApproved("مقبول، الإجابة مكتملة")).toBe(true);
