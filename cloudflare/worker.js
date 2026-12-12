@@ -240,28 +240,44 @@ export default{async fetch(request,env,ctx){
 
  let failureStage="Planner";
  const completedAgents=[];
+ let activeAgent=null;
+ let failedAgent=null;
  try{
   const plannerStartedAt=new Date().toISOString();
+  activeAgent={name:"Planner",startedAt:plannerStartedAt};
   const planner=await runAgent("Planner","Give a plan in at most 3 short bullet points. Do not write generic success criteria.", "",20);
   const plannerCompletedAt=new Date().toISOString();
   completedAgents.push({name:"Planner",result:planner,startedAt:plannerStartedAt,completedAt:plannerCompletedAt});
+  activeAgent=null;
   failureStage="Specialist";
   const specialistStartedAt=new Date().toISOString();
+  activeAgent={name:"Specialist",startedAt:specialistStartedAt};
   const specialist=await runAgent("Specialist",SPECIALIST_INSTRUCTION,planner,3);
   const specialistCompletedAt=new Date().toISOString();
   completedAgents.push({name:"Specialist",result:specialist,startedAt:specialistStartedAt,completedAt:specialistCompletedAt});
+  activeAgent=null;
   failureStage="Reviewer";
   const reviewerStartedAt=new Date().toISOString();
+  activeAgent={name:"Reviewer",startedAt:reviewerStartedAt};
   const reviewer=await runAgent("Reviewer",REVIEWER_INSTRUCTION, "Original user task:\n"+prompt+"\n\nAnswer to review:\n"+specialist,2);
   const reviewerCompletedAt=new Date().toISOString();
-  if(!isReviewApproved(reviewer))throw new Error("Reviewer rejected the Specialist answer: "+reviewer.slice(0,180));
+  activeAgent.completedAt=reviewerCompletedAt;
+  activeAgent.result=reviewer;
+  if(!isReviewApproved(reviewer)){
+   failedAgent={...activeAgent};
+   activeAgent=null;
+   throw new Error("Reviewer rejected the Specialist answer: "+reviewer.slice(0,180));
+  }
   completedAgents.push({name:"Reviewer",result:reviewer,startedAt:reviewerStartedAt,completedAt:reviewerCompletedAt});
+  activeAgent=null;
   failureStage="Coordinator";
   const coordinatorStartedAt=new Date().toISOString();
+  activeAgent={name:"Coordinator",startedAt:coordinatorStartedAt};
   const final=await runAgent("Coordinator","Produce the complete final answer for the user, once only. Use the Specialist answer and apply only necessary Reviewer corrections. Do not include stage names, plans, criteria, or repeated content.", "Original user task:\n"+prompt+"\n\nSpecialist answer:\n"+specialist+"\nReviewer verdict:\n"+reviewer,3);
   const coordinatorCompletedAt=new Date().toISOString();
   completedAgents.push({name:"Coordinator",result:final,startedAt:coordinatorStartedAt,completedAt:coordinatorCompletedAt});
+  activeAgent=null;
   await finalizeReservation("commit");
   return json({success:true,engine:"Cloudflare Workers AI",model:MODEL,taskId:crypto.randomUUID(),agents:completedAgents,final,usage:{agentCalls:4,defaultOutputTokensPerAgent:MAX_OUTPUT_TOKENS,maxOutputTokensPerAgent:RETRY_OUTPUT_TOKENS,dailyTaskLimit:DAILY_TASK_LIMIT,dailyTasksUsed:reservedUsage,freeAllocationGuard:"No Gemini, Manus, or paid external provider calls.",retryAttempts:retryCount}},200,origin);
- }catch(error){await finalizeReservation("release");const incidentId=crypto.randomUUID();const failure=getWorkflowFailure(error,failureStage,failureAiDiagnostic);console.error("AI workflow failed",{incidentId,...failure});return json({success:false,error:"The AI task could not be completed.",incidentId,...failure,model:MODEL,agents:completedAgents,usage:{dailyTaskLimit:DAILY_TASK_LIMIT,dailyTasksUsed:0,retryAttempts:retryCount}},502,origin);}
+ }catch(error){await finalizeReservation("release");if(!failedAgent&&activeAgent)failedAgent={...activeAgent,completedAt:new Date().toISOString()};const incidentId=crypto.randomUUID();const failure=getWorkflowFailure(error,failureStage,failureAiDiagnostic);console.error("AI workflow failed",{incidentId,...failure});return json({success:false,error:"The AI task could not be completed.",incidentId,...failure,model:MODEL,agents:completedAgents,failedAgent,usage:{dailyTaskLimit:DAILY_TASK_LIMIT,dailyTasksUsed:0,retryAttempts:retryCount}},502,origin);}
 }};

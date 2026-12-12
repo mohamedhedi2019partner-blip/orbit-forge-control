@@ -136,9 +136,10 @@ Deno.test("records completed stages before a failed Reviewer without inventing l
     model: "@cf/zai-org/glm-4.7-flash",
     aiDiagnostic: { agent: "Reviewer", attempt: 2, message: "invalid output" },
     agents: [
-      { name: "Planner", result: "Plan was completed" },
-      { name: "Specialist", result: "Answer was completed" },
+      { name: "Planner", result: "Plan was completed", startedAt: "2026-12-11T00:00:01.000Z", completedAt: "2026-12-11T00:00:02.000Z" },
+      { name: "Specialist", result: "Answer was completed", startedAt: "2026-12-11T00:00:03.000Z", completedAt: "2026-12-11T00:00:04.000Z" },
     ],
+    failedAgent: { name: "Reviewer", startedAt: "2026-12-11T00:00:05.000Z", completedAt: "2026-12-11T00:00:06.000Z", result: "REJECTED: concrete issue" },
   }, { now: "2026-12-11T00:00:00.000Z", createId: () => `task-${++nextId}` });
 
   assertExists(payload);
@@ -146,11 +147,19 @@ Deno.test("records completed stages before a failed Reviewer without inventing l
   assertEquals(payload.tasks.map((task) => task.status), ["completed", "completed", "failed"]);
   assertEquals(payload.tasks.map((task) => task.parent_task_id), [null, "task-1", "task-2"]);
   assertEquals(payload.tasks[0].output, { text: "Plan was completed" });
-  assertEquals(payload.tasks[2].output, null);
+  assertEquals(payload.tasks[0].started_at, "2026-12-11T00:00:01.000Z");
+  assertEquals(payload.tasks[1].started_at, "2026-12-11T00:00:03.000Z");
+  assertEquals(payload.tasks[2].started_at, "2026-12-11T00:00:05.000Z");
+  assertEquals(payload.tasks[2].completed_at, "2026-12-11T00:00:06.000Z");
+  assertEquals(payload.tasks[2].output, { text: "REJECTED: concrete issue" });
   assertEquals(payload.tasks[2].attempt, 2);
   assertEquals(payload.events.map((event) => event.event_type), [
-    "assigned", "completed", "assigned", "completed", "assigned", "failed",
+    "assigned", "started", "completed",
+    "assigned", "started", "completed",
+    "assigned", "started", "failed",
   ]);
+  assertEquals(payload.events[7].to_status, "in_progress");
+  assertEquals(payload.events[8].from_status, "in_progress");
 });
 
 Deno.test("does not fabricate missing partial outputs or stages after failure", () => {
@@ -179,5 +188,5 @@ Deno.test("persists the partial task chain and failure event in one atomic call"
     },
   }, { createId: (() => { let i = 0; return () => `id-${++i}`; })() });
   assertEquals(saved, true);
-  assertEquals(calls, [{ tasks: 3, events: 6 }]);
+  assertEquals(calls, [{ tasks: 3, events: 9 }]);
 });
