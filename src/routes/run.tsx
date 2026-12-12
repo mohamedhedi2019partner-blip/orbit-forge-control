@@ -31,7 +31,7 @@ type DispatchResponse = {
   details?: string;
 };
 
-const DISPATCH_URL = "https://ovgfbuvxzicivyvdjsxq.supabase.co/functions/v1/orbit-forge-dispatch";
+const DISPATCH_URL = "https://ovgfbuvxzicivyvdjsxq.supabase.co/functions/v1/orbit-forge-dispatch-staging";
 
 export const Route = createFileRoute("/run")({
   head: () => ({
