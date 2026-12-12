@@ -67,6 +67,41 @@ export function getWorkflowFailure(error,stage,aiDiagnostic){
 }
 export const SPECIALIST_INSTRUCTION = "Complete the user's task directly and satisfy every explicit deliverable. If the user requests a specific language, dialect, or tone, use that exact variety throughout the requested deliverable. When Tunisian Arabic is requested, write natural everyday Tunisian dialect (Derja), not Modern Standard Arabic or formal pan-Arabic. Prefer genuinely Tunisian wording and sentence structure; for example, use natural forms such as \"نأكدولك طلبك\" and \"المجموع الكل\" where appropriate. Do not merely add a Tunisian greeting to an otherwise formal Arabic message. Keep calculations and factual details precise. Do not describe your plan or role.";
 export const REVIEWER_INSTRUCTION = "Evaluate every explicit deliverable in the original task against the Specialist answer. Independently recalculate any arithmetic. Check that each requested item is present, factually correct, and uses the requested language or tone. ACCEPT the answer when all explicit requirements are materially satisfied. Do not reject for stylistic preference, for details the user did not provide, or merely because the answer explains its calculation. REJECT only when you can identify a concrete factual error or a clearly missing explicit requirement. Return exactly ACCEPTED if all checks pass; otherwise return REJECTED: followed by the specific unmet requirement and brief evidence. Do not invent requirements or missing facts.";
+function evaluateArithmeticExpression(source){
+ let input=String(source||"").replace(/\$\$?/g,"").replace(/\\times/gi,"×").replace(/\btimes\b/gi,"×").replace(/imes/gi,"×").replace(/[²³]/g,ch=>ch==="²"?"^2":"^3").replace(/\s+/g,"");
+ if(!input)return null;
+ const tokens=input.match(/(?:\d+(?:\.\d+)?|\.\d+|[()+\-*/×÷xX^])/g);
+ if(!tokens||tokens.join("")!==input)return null;
+ const normalized=tokens.map(token=>/[×xX]/.test(token)?"*":token==="÷"?"/":token);
+ let index=0;
+ const primary=()=>{
+  const token=normalized[index];
+  if(token==="+"||token==="-"){index++;const value=primary();return token==="-"?-value:value;}
+  if(token==="("){index++;const value=expression();if(normalized[index]!==")")throw new Error("unclosed");index++;return value;}
+  if(typeof token==="string"&&/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(token)){index++;return Number(token);}
+  throw new Error("invalid");
+ };
+ const power=()=>{let value=primary();if(normalized[index]==="^"){index++;value=value**power();}return value;};
+ const term=()=>{let value=power();while(normalized[index]==="*"||normalized[index]==="/"){const op=normalized[index++],right=power();if(op==="/"&&right===0)throw new Error("division_by_zero");value=op==="*"?value*right:value/right;}return value;};
+ const expression=()=>{let value=term();while(normalized[index]==="+"||normalized[index]==="-"){const op=normalized[index++],right=term();value=op==="+"?value+right:value-right;}return value;};
+ try{const value=expression();return index===normalized.length&&Number.isFinite(value)?value:null;}catch{return null;}
+}
+export function findArithmeticErrors(answer){
+ const errors=[];
+ for(const rawLine of String(answer||"").split(/\r?\n/)){
+  const line=rawLine.replace(/^\s*[-*•\d.)]+\s*/,"").trim();
+  const equals=line.indexOf("=");
+  if(equals<0||line.indexOf("=",equals+1)>=0)continue;
+  const left=evaluateArithmeticExpression(line.slice(0,equals));
+  const rightSource=line.slice(equals+1).replace(/\s*(?:سم|cm|mm|m|متر)(?:²|2)?\s*$/i,"");
+  const right=evaluateArithmeticExpression(rightSource);
+  if(left===null||right===null)continue;
+  const tolerance=1e-9*Math.max(1,Math.abs(left),Math.abs(right));
+  if(Math.abs(left-right)>tolerance)errors.push({equation:line.slice(0,180),expected:left,reported:right});
+ }
+ return errors;
+}
+
 export function isReviewApproved(s){
  const verdict=String(s||"").trim();
  return /^(?:ACCEPTED|مقبول)[.!؟،:]?$/i.test(verdict);
@@ -263,6 +298,14 @@ export default{async fetch(request,env,ctx){
   const reviewerCompletedAt=new Date().toISOString();
   activeAgent.completedAt=reviewerCompletedAt;
   activeAgent.result=reviewer;
+  const arithmeticErrors=findArithmeticErrors(specialist);
+  if(arithmeticErrors.length){
+   const firstError=arithmeticErrors[0];
+   const reason="REJECTED: Arithmetic verification failed. "+firstError.equation+" (calculated "+firstError.expected+", reported "+firstError.reported+").";
+   failedAgent={...activeAgent,completedAt:new Date().toISOString(),result:reason};
+   activeAgent=null;
+   throw new Error("Reviewer rejected the Specialist answer: "+reason.slice(0,180));
+  }
   if(!isReviewApproved(reviewer)){
    failedAgent={...activeAgent};
    activeAgent=null;
