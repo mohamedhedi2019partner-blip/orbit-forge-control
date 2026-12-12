@@ -5,10 +5,10 @@ const workerResult = {
   success: true,
   model: "@cf/zai-org/glm-4.7-flash",
   agents: [
-    { name: "Planner", result: "Plan text" },
-    { name: "Specialist", result: "Specialist text" },
-    { name: "Reviewer", result: "Reviewed text" },
-    { name: "Coordinator", result: "Final text" },
+    { name: "Planner", result: "Plan text", startedAt: "2026-12-11T00:00:01.000Z", completedAt: "2026-12-11T00:00:02.000Z" },
+    { name: "Specialist", result: "Specialist text", startedAt: "2026-12-11T00:00:03.000Z", completedAt: "2026-12-11T00:00:04.000Z" },
+    { name: "Reviewer", result: "Reviewed text", startedAt: "2026-12-11T00:00:05.000Z", completedAt: "2026-12-11T00:00:06.000Z" },
+    { name: "Coordinator", result: "Final text", startedAt: "2026-12-11T00:00:07.000Z", completedAt: "2026-12-11T00:00:08.000Z" },
   ],
 };
 
@@ -21,7 +21,7 @@ Deno.test("maps all four Worker roles into a linked task chain and events", () =
   });
   assertExists(payload);
   assertEquals(payload.tasks.length, 4);
-  assertEquals(payload.events.length, 8);
+  assertEquals(payload.events.length, 12);
   assertEquals(payload.tasks.map((task) => task.role), [
     "planner", "specialist", "reviewer", "coordinator",
   ]);
@@ -29,7 +29,21 @@ Deno.test("maps all four Worker roles into a linked task chain and events", () =
     null, "task-1", "task-2", "task-3",
   ]);
   assertEquals(payload.tasks[3].output, { text: "Final text" });
-  assertEquals(payload.events[7].event_type, "completed");
+  assertEquals(payload.tasks.map((task) => task.started_at), [
+    "2026-12-11T00:00:01.000Z", "2026-12-11T00:00:03.000Z",
+    "2026-12-11T00:00:05.000Z", "2026-12-11T00:00:07.000Z",
+  ]);
+  assertEquals(payload.events.map((event) => event.event_type), [
+    "assigned", "started", "completed",
+    "assigned", "started", "completed",
+    "assigned", "started", "completed",
+    "assigned", "started", "completed",
+  ]);
+  assertEquals(payload.events[1].from_status, "queued");
+  assertEquals(payload.events[1].to_status, "in_progress");
+  assertEquals(payload.events[2].from_status, "in_progress");
+  assertEquals(payload.events[2].to_status, "completed");
+  assertEquals(payload.events[11].event_type, "completed");
 });
 
 Deno.test("rejects missing, duplicate, unknown, or empty agent outputs", () => {
@@ -90,7 +104,7 @@ Deno.test("persists task rows and events through one atomic storage call", async
     },
   }, { createId: (() => { let i = 0; return () => `id-${++i}`; })() });
   assertEquals(saved, true);
-  assertEquals(calls, [{ tasks: 4, events: 8 }]);
+  assertEquals(calls, [{ tasks: 4, events: 12 }]);
 });
 
 Deno.test("reports false when the atomic ledger RPC rejects the whole batch", async () => {
