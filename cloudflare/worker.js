@@ -68,7 +68,8 @@ export function getWorkflowFailure(error,stage,aiDiagnostic){
 export const SPECIALIST_INSTRUCTION = "Complete the user's task directly and satisfy every explicit deliverable. If the user requests a specific language, dialect, or tone, use that exact variety throughout the requested deliverable. When Tunisian Arabic is requested, write natural everyday Tunisian dialect (Derja), not Modern Standard Arabic or formal pan-Arabic. Prefer genuinely Tunisian wording and sentence structure; for example, use natural forms such as \"نأكدولك طلبك\" and \"المجموع الكل\" where appropriate. Do not merely add a Tunisian greeting to an otherwise formal Arabic message. Keep calculations and factual details precise. Do not describe your plan or role.";
 export const REVIEWER_INSTRUCTION = "Evaluate every explicit deliverable in the original task against the Specialist answer. Independently recalculate any arithmetic. Check that each requested item is present, factually correct, and uses the requested language or tone. ACCEPT the answer when all explicit requirements are materially satisfied. Do not reject for stylistic preference, for details the user did not provide, or merely because the answer explains its calculation. REJECT only when you can identify a concrete factual error or a clearly missing explicit requirement. Return exactly ACCEPTED if all checks pass; otherwise return REJECTED: followed by the specific unmet requirement and brief evidence. Do not invent requirements or missing facts.";
 export function isReviewApproved(s){
- return /^\s*(?:ACCEPTED\b|مقبول(?:\s|$|[،.!؟:]))/i.test(String(s||""));
+ const verdict=String(s||"").trim();
+ return /^(?:ACCEPTED|مقبول)[.!؟،:]?$/i.test(verdict);
 }
 export function getCorruptionReason(s){
  if(!s||s.trim().length<3)return "empty_or_too_short";

@@ -93,16 +93,20 @@ describe("Cloudflare Worker output validation", () => {
     expect(REVIEWER_INSTRUCTION).toContain("concrete factual error");
     expect(REVIEWER_INSTRUCTION).toContain("REJECTED: followed by the specific unmet requirement");
     expect(isReviewApproved("ACCEPTED")).toBe(true);
-    expect(isReviewApproved("ACCEPTED — arithmetic and all requested items checked")).toBe(true);
+    expect(isReviewApproved("ACCEPTED — arithmetic and all requested items checked")).toBe(false);
     expect(isReviewApproved("REJECTED: total is incorrect")).toBe(false);
   });
 
   it("accepts only an explicit reviewer approval", () => {
-    expect(isReviewApproved("ACCEPTED: complete answer")).toBe(true);
-    expect(isReviewApproved("مقبول، الإجابة مكتملة")).toBe(true);
+    expect(isReviewApproved("ACCEPTED: complete answer")).toBe(false);
+    expect(isReviewApproved("مقبول، الإجابة مكتملة")).toBe(false);
     expect(isReviewApproved("الإجابة غير مكتملة وتنتهي في منتصف الجملة.")).toBe(false);
     expect(isReviewApproved("REJECTED: incomplete")).toBe(false);
     expect(isReviewApproved("")).toBe(false);
+    expect(isReviewApproved("ACCEPTED.")).toBe(true);
+    expect(isReviewApproved("مقبول")).toBe(true);
+    expect(isReviewApproved("ACCEPTED, but incorrect")).toBe(false);
+    expect(isReviewApproved("مقبول، لكن توجد أخطاء")).toBe(false);
   });
 
   it("disables GLM thinking and uses the current completion token limit", () => {
