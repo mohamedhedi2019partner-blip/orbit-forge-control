@@ -22,6 +22,8 @@ type WorkerResult = {
 type DispatchResponse = {
   run?: { id?: string; status?: string };
   result?: WorkerResult;
+  activity_log_saved?: boolean;
+  task_ledger_saved?: boolean;
   error?: string;
   message?: string;
   details?: string;
@@ -45,6 +47,7 @@ function RunPage() {
   const [prompt, setPrompt] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<WorkerResult | null>(null);
+  const [ledgerSaveStatus, setLedgerSaveStatus] = useState<"saved" | "missing" | null>(null);
   const [error, setError] = useState("");
   const [authMessage, setAuthMessage] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
@@ -97,6 +100,7 @@ function RunPage() {
     setSubmitting(true);
     setError("");
     setResult(null);
+    setLedgerSaveStatus(null);
     try {
       const response = await fetch(DISPATCH_URL, {
         method: "POST",
@@ -112,6 +116,7 @@ function RunPage() {
         throw new Error(data.details || data.message || data.error || data.result?.error || "تعذّر تشغيل فريق الذكاء الاصطناعي.");
       }
       setResult(data.result);
+      setLedgerSaveStatus(data.task_ledger_saved === true ? "saved" : "missing");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "تعذّر تشغيل المهمة.");
     } finally {
@@ -182,6 +187,8 @@ function RunPage() {
         </p>
       )}
 
+      {ledgerSaveStatus === "saved" && <p role="status" className="mt-4 rounded-lg border border-border bg-secondary p-3 text-sm">تم حفظ سجلّ المراحل والأحداث الأربعة في قاعدة البيانات.</p>}
+      {ledgerSaveStatus === "missing" && <p role="status" className="mt-4 rounded-lg border border-border bg-secondary p-3 text-sm">المهمة اكتملت، لكن لم نتلقّ تأكيدًا على حفظ سجلّ المراحل التفصيلي. راجع صفحة السجل.</p>}
       {result?.success && (
         <section aria-live="polite" className="mt-4 space-y-3">
           <div className="rounded-xl border border-border bg-card p-5">
