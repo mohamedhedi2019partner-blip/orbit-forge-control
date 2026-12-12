@@ -136,6 +136,10 @@ function RunPage() {
 
   return (
     <>
+      <div role="status" aria-label="Staging test environment" className="mb-4 rounded-xl border-2 border-amber-500 bg-amber-500/10 px-4 py-3 text-center">
+        <p className="text-sm font-extrabold tracking-wide text-amber-700 dark:text-amber-300">STAGING — TEST ONLY</p>
+        <p className="mt-1 text-xs font-medium text-amber-800 dark:text-amber-200">نسخة اختبار فقط — النتائج والمهام هنا لا تخصّ نسخة الإنتاج.</p>
+      </div>
       <PageHeader title="فريق الذكاء الاصطناعي" fr="AI Team">
         أربعة أدوار تتعاون على نفس المهمة: التخطيط، الحل، المراجعة، ثم تنسيق النتيجة.
       </PageHeader>
