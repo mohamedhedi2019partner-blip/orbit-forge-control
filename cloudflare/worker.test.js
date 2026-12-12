@@ -11,7 +11,7 @@ async function loadWorkerUtilities() {
     .replace(/^export /gm, "");
   const load = new Function(
     helpers +
-      "\nreturn { extractText, cleanText, parseUsageCounter, isReviewApproved, getCorruptionReason, validateAgentOutput, buildAgentRunOptions };",
+      "\nreturn { extractText, cleanText, parseUsageCounter, isReviewApproved, getCorruptionReason, validateAgentOutput, buildAgentRunOptions, getAgentOutputTokenLimit };",
   );
   return load();
 }
@@ -70,10 +70,41 @@ describe("deployed Worker pure helpers", () => {
     expect(validateAgentOutput({ response: "" }).valid).toBe(false);
   });
 
-  it("keeps the model call within the configured output limit", async () => {
+  it("keeps the default model call within the configured output limit", async () => {
     const { buildAgentRunOptions } = await loadWorkerUtilities();
     const options = buildAgentRunOptions([{ role: "user", content: "test" }]);
     expect(options.max_completion_tokens).toBe(1024);
     expect(options.chat_template_kwargs.enable_thinking).toBe(false);
+  });
+
+  it("uses a larger retry budget only after a truncated response", async () => {
+    const { buildAgentRunOptions, getAgentOutputTokenLimit } = await loadWorkerUtilities();
+    expect(getAgentOutputTokenLimit(0, null)).toBe(1024);
+    expect(getAgentOutputTokenLimit(1, { reason: "empty_output" })).toBe(1024);
+    expect(getAgentOutputTokenLimit(1, { reason: "truncated_output" })).toBe(2048);
+    const retry = buildAgentRunOptions([{ role: "user", content: "test" }], 0.35, 2048);
+    expect(retry.max_completion_tokens).toBe(2048);
+  });
+
+  it("rejects apparently non-empty output when the provider reports token truncation", async () => {
+    const { validateAgentOutput } = await loadWorkerUtilities();
+    expect(validateAgentOutput({
+      choices: [{ finish_reason: "length", message: { content: "A partial answer" } }],
+    }, 3)).toMatchObject({
+      valid: false,
+      reason: "truncated_output",
+      finishReason: "length",
+    });
+  });
+
+  it("classifies empty content with a length finish reason as truncation", async () => {
+    const { validateAgentOutput } = await loadWorkerUtilities();
+    expect(validateAgentOutput({
+      choices: [{ finish_reason: "length", message: { content: null } }],
+    }, 3)).toMatchObject({
+      valid: false,
+      reason: "truncated_output",
+      finishReason: "length",
+    });
   });
 });
