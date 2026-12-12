@@ -34,6 +34,16 @@ function readBrokerReply(data: unknown, requestId: string): BrokerReply | null {
   };
 }
 
+/** Accept broker replies only from the actual parent window and an allowed editor origin. */
+export function isTrustedBrokerMessageSource(
+  source: MessageEventSource | null,
+  parentWindow: Window,
+  origin: string,
+  allowedOrigins: readonly string[],
+): boolean {
+  return source === parentWindow && allowedOrigins.includes(origin);
+}
+
 /** Undefined when the browser blocks storage, so Supabase keeps the session in memory. */
 function safeLocalStorage(): Storage | undefined {
   try {
@@ -95,7 +105,7 @@ export function brokeredPreviewStorage(): PreviewAuthStorage | undefined {
         resolve(reply);
       };
       const onMessage = (e: MessageEvent<unknown>) => {
-        if (!editorOrigins.includes(e.origin)) return;
+        if (!isTrustedBrokerMessageSource(e.source, parentWindow, e.origin, editorOrigins)) return;
         const reply = readBrokerReply(e.data, requestId);
         if (reply) finish(reply);
       };
