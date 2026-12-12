@@ -14,6 +14,8 @@ type WorkerResult = {
     agentCalls?: number;
     dailyTaskLimit?: number;
     dailyTasksUsed?: number;
+    dailyProjectTaskLimit?: number;
+    dailyProjectTasksUsed?: number;
     maxOutputTokensPerAgent?: number;
   };
   error?: string;
@@ -47,6 +49,7 @@ function RunPage() {
   const [prompt, setPrompt] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<WorkerResult | null>(null);
+  const [runId, setRunId] = useState<string | null>(null);
   const [ledgerSaveStatus, setLedgerSaveStatus] = useState<"saved" | "missing" | null>(null);
   const [error, setError] = useState("");
   const [authMessage, setAuthMessage] = useState("");
@@ -54,15 +57,20 @@ function RunPage() {
 
   useEffect(() => {
     let active = true;
+    let authEventReceived = false;
     const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      if (active) setSession(nextSession);
+      authEventReceived = true;
+      if (active) {
+        setSession(nextSession);
+        setCheckingSession(false);
+      }
     });
 
     async function restoreSession() {
       try {
         const { data, error: sessionError } = await supabase.auth.getSession();
         if (sessionError) throw sessionError;
-        if (active) setSession(data.session);
+        if (active && !authEventReceived) setSession(data.session);
       } catch (cause) {
         if (active) setError(cause instanceof Error ? cause.message : "تعذّر التثبت من جلسة الدخول.");
       } finally {
@@ -100,6 +108,7 @@ function RunPage() {
     setSubmitting(true);
     setError("");
     setResult(null);
+    setRunId(null);
     setLedgerSaveStatus(null);
     try {
       const response = await fetch(DISPATCH_URL, {
@@ -116,6 +125,7 @@ function RunPage() {
         throw new Error(data.details || data.message || data.error || data.result?.error || "تعذّر تشغيل فريق الذكاء الاصطناعي.");
       }
       setResult(data.result);
+      setRunId(data.run?.id ?? data.result.taskId ?? null);
       setLedgerSaveStatus(data.task_ledger_saved === true ? "saved" : "missing");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "تعذّر تشغيل المهمة.");
@@ -131,7 +141,7 @@ function RunPage() {
       </PageHeader>
 
       <Notice>
-        المحرك الحالي يستعمل نموذجًا واحدًا عبر Cloudflare Workers AI موزّعًا على أربعة أدوار. لا يستدعي Gemini أو Manus ولا ينشئ مهام مدفوعة. الحماية محددة في 20 مهمة يوميًا للمشروع و10 لكل جلسة ضيف.
+        المحرك الحالي يستعمل نموذجًا واحدًا عبر Cloudflare Workers AI موزّعًا على أربعة أدوار. لا يستدعي Gemini أو Manus ولا ينشئ مهام مدفوعة. الحماية محددة في 20 مهمة يوميًا للمشروع و10 لكل حساب مسجّل الدخول.
       </Notice>
 
       <section className="rounded-xl border border-border bg-card p-5">
@@ -195,8 +205,10 @@ function RunPage() {
             <h2 className="font-semibold">نتيجة الفريق</h2>
             <p className="mt-2 whitespace-pre-wrap text-sm leading-7">{result.final}</p>
             <p className="mt-3 text-xs text-muted-foreground">
-              {result.usage?.agentCalls ?? 4} مراحل ذكاء اصطناعي · {result.usage?.dailyTasksUsed ?? "—"}/{result.usage?.dailyTaskLimit ?? 20} مهمة مستعملة اليوم
+              {result.usage?.agentCalls ?? 4} مراحل ذكاء اصطناعي · {result.usage?.dailyTasksUsed ?? "—"}/{result.usage?.dailyTaskLimit ?? 10} مهمة مستعملة للحساب اليوم
+              {result.usage?.dailyProjectTasksUsed !== undefined && ` · ${result.usage.dailyProjectTasksUsed}/${result.usage.dailyProjectTaskLimit ?? 20} للمشروع`}
             </p>
+            {runId && <p className="mt-2 break-all text-xs text-muted-foreground" dir="ltr">Workflow ID: {runId}</p>}
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             {(result.agents ?? []).map((agent) => (
