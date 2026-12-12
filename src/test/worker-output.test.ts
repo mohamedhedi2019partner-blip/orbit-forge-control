@@ -1,8 +1,21 @@
 import { describe, expect, it } from "vitest";
 // @ts-ignore Cloudflare Worker module is plain JavaScript.
-import { cleanText, extractText, getAiErrorDiagnostic, getWorkflowFailure, isReviewApproved, looksCorrupt, parseUsageCounter, UsageCounter, validateAgentOutput, buildAgentRunOptions, inspectResponseShape, REVIEWER_INSTRUCTION, SPECIALIST_INSTRUCTION } from "../../cloudflare/worker.js";
+import { cleanText, extractText, getAiErrorDiagnostic, getWorkflowFailure, getArithmeticFailure, isReviewApproved, looksCorrupt, parseUsageCounter, UsageCounter, validateAgentOutput, buildAgentRunOptions, inspectResponseShape, REVIEWER_INSTRUCTION, SPECIALIST_INSTRUCTION } from "../../cloudflare/worker.js";
 
 describe("Cloudflare Worker output validation", () => {
+  it("checks arithmetic requested by the user even when the answer omits an equation", () => {
+    expect(getArithmeticFailure("17 × 23 تساوي 391. هاذي هي النتيجة.", "احسب 17 × 23، وفسّر النتيجة باللهجة التونسية في جملتين.")).toBe(null);
+  });
+
+  it("rejects an answer that omits or misstates the result of requested arithmetic", () => {
+    expect(getArithmeticFailure("النتيجة هي 392.", "احسب 17 × 23")).toMatchObject({
+      equation: "17 × 23", expected: 391, reported: null,
+    });
+    expect(getArithmeticFailure("17 × 23 = 392", "احسب 17 × 23")).toMatchObject({
+      equation: "17 × 23 = 392", expected: 391, reported: 392,
+    });
+  });
+
   it("extracts the documented response field", () => {
     expect(extractText({ response: "إجابة سليمة" })).toBe("إجابة سليمة");
   });
@@ -88,7 +101,7 @@ describe("Cloudflare Worker output validation", () => {
   });
 
   it("gives Reviewer an evidence-based rubric and preserves actionable rejection reasons", () => {
-    expect(REVIEWER_INSTRUCTION).toContain("Independently recalculate any arithmetic");
+    expect(REVIEWER_INSTRUCTION).toContain("validates requested arithmetic deterministically");
     expect(REVIEWER_INSTRUCTION).toContain("Do not reject for stylistic preference");
     expect(REVIEWER_INSTRUCTION).toContain("concrete factual error");
     expect(REVIEWER_INSTRUCTION).toContain("REJECTED: followed by the specific unmet requirement");
@@ -238,8 +251,3 @@ describe("Cloudflare Durable Object usage reservations", () => {
       operation: "release", day: "2026-12-11", userId: "user-a", token: reserved.token,
     });
     const next = await send(counter, {
-      operation: "reserve", day: "2026-12-11", userId: "user-a", globalLimit: 1, userLimit: 1,
-    });
-    expect(next.allowed).toBe(true);
-  });
-});
