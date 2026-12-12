@@ -1,4 +1,6 @@
+import { useEffect, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { supabase } from "@/integrations/supabase/client";
 import { PageHeader, Notice } from "@/components/hub/PageHeader";
 import { StatusBadge } from "@/components/hub/StatusBadge";
 import { demoEvents, getIntegrationSummary, getStatus, integrations, workflow } from "@/lib/hub-data";
@@ -19,6 +21,24 @@ export const Route = createFileRoute("/")({
 
 function Overview() {
   const integrationSummary = getIntegrationSummary();
+  const [realEventCount, setRealEventCount] = useState<number | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void supabase.auth.getSession().then(async ({ data, error }) => {
+      if (!active) return;
+      if (error || !data.session) {
+        setRealEventCount(error ? null : 0);
+        return;
+      }
+      const { count, error: countError } = await supabase
+        .from("activity_logs")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", data.session.user.id);
+      if (active) setRealEventCount(countError ? null : count ?? 0);
+    }).catch(() => { if (active) setRealEventCount(null); });
+    return () => { active = false; };
+  }, []);
   return (
     <>
       <PageHeader title="لوحة AI Hub" fr="Vue d'ensemble">
@@ -32,7 +52,7 @@ function Overview() {
         <Stat label="التكاملات" value={integrationSummary.total} />
         <Stat label="مربوط / متحقق" value={integrationSummary.connected} />
         <Stat label="يحتاج ربط" value={integrationSummary.needsSetup} />
-        <Stat label="أحداث حقيقية" value={0} />
+        <Stat label="أحداث حقيقية" value={realEventCount ?? "—"} />
       </section>
 
       <section className="mt-8">
@@ -84,7 +104,7 @@ function Overview() {
   );
 }
 
-function Stat({ label, value }: { label: string; value: number }) {
+function Stat({ label, value }: { label: string; value: number | string }) {
   return (
     <div className="rounded-xl border border-border bg-card p-4">
       <p className="text-2xl font-bold">{value}</p>
