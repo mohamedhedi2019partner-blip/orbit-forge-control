@@ -234,9 +234,9 @@ export function buildFailedAgentLedger(
   const attempt = Number(diagnostic.attempt);
   const tasks = roles.map((role, index) => {
     const failed = role === failedRole;
-    const stage = failed ? null : completedByRole.get(role)!;
-    const startedAt = failed ? failedStartedAt : stage.startedAt;
-    const completedAt = failed ? failedCompletedAt : stage.completedAt;
+    const stage = completedByRole.get(role);
+    const startedAt = failed ? failedStartedAt : stage!.startedAt;
+    const completedAt = failed ? failedCompletedAt : stage!.completedAt;
     return {
       id: ids[index],
       user_id: userId,
@@ -248,7 +248,7 @@ export function buildFailedAgentLedger(
       status: failed ? "failed" : "completed",
       attempt: failed && Number.isInteger(attempt) && attempt > 0 && attempt <= 2 ? attempt : 1,
       input: { workflow_run_id: runId },
-      output: failed ? (failedOutput ? { text: failedOutput } : null) : { text: stage.text.slice(0, 5000) },
+      output: failed ? (failedOutput ? { text: failedOutput } : null) : { text: stage!.text.slice(0, 5000) },
       error: failed ? diagnostic : null,
       created_at: startedAt,
       started_at: startedAt,
