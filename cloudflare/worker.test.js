@@ -47,6 +47,14 @@ describe("deployed Worker pure helpers", () => {
     expect(findArithmeticErrors("5 imes 5 = 25\n25 imes 3.14 = 78.5")).toEqual([]);
   });
 
+  it("normalizes LaTeX wrappers and division/multiplication commands before checking arithmetic", async () => {
+    const { findArithmeticErrors } = await loadWorkerUtilities();
+    expect(findArithmeticErrors("\\( 78.5 \\div 2 = 31.4 \\) سم²")).toEqual([
+      expect.objectContaining({ expected: 39.25, reported: 31.4 }),
+    ]);
+    expect(findArithmeticErrors("\\( 3.14 \\times 25 = 78.5 \\) سم²")).toEqual([]);
+  });
+
   it("accepts correct arithmetic and ignores symbolic equations it cannot evaluate", async () => {
     const { findArithmeticErrors } = await loadWorkerUtilities();
     expect(findArithmeticErrors("A = πr²\n5 × 5 = 25\n25 × 3.14 = 78.5 سم²")).toEqual([]);
