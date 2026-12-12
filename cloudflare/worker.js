@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 const MODEL="@cf/zai-org/glm-4.7-flash";
-const DAILY_TASK_LIMIT=20,MAX_PROMPT_CHARS=3000,MAX_OUTPUT_TOKENS=1024,RETRY_OUTPUT_TOKENS=2048;
+const DAILY_TASK_LIMIT=20,DAILY_USER_TASK_LIMIT=10,MAX_PROMPT_CHARS=3000,MAX_OUTPUT_TOKENS=1024,RETRY_OUTPUT_TOKENS=2048;
 const ALLOWED_ORIGINS=new Set(["https://orbit-forge-control.vercel.app",  "https://orbit-forge-control-hgewt50bo-mohamedhedi2019partner-7493.vercel.app",
 "https://orbit-forge-control-qnfx267te-mohamedhedi2019partner-7493.vercel.app","https://orbit-forge-control-git-main-mohamedhedi2019partner-7493.vercel.app","https://id-preview--4cd48d14-ed04-4cac-adb0-92a19a3ad6f7.lovable.app"]);
 function json(data,status=200,origin=""){const headers={"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Vary":"Origin"};if(origin&&ALLOWED_ORIGINS.has(origin)){headers["Access-Control-Allow-Origin"]=origin;headers["Access-Control-Allow-Methods"]="POST, OPTIONS, GET";headers["Access-Control-Allow-Headers"]="Content-Type, Authorization";}return new Response(JSON.stringify(data),{status,headers});}
@@ -28,7 +28,7 @@ export function cleanText(result){
  let s=extractText(result)
   .replace(/[\u200B-\u200D\uFEFF]/g,"")
   .replace(/\\n/g,"\n").replace(/\\r/g,"\r").replace(/\\t/g," ")
-  .replace(/\\\\([*_#>])/g,"$1").replace(/\*\*/g,"").replace(/\*/g,"")
+  .replace(/\\\\([*_#>])/g,"$1").replace(/\*\*/g,"")
   .replace(/[ \t]+/g," ").replace(/\r\n/g,"\n").trim();
  return s.split("\n").map(line=>line.trim()).filter(Boolean).join("\n").slice(0,5000);
 }
@@ -76,13 +76,13 @@ function evaluateArithmeticExpression(source){
  let index=0;
  const primary=()=>{
   const token=normalized[index];
-  if(token==="+"||token==="-"){index++;const value=primary();return token==="-"?-value:value;}
   if(token==="("){index++;const value=expression();if(normalized[index]!==")")throw new Error("unclosed");index++;return value;}
   if(typeof token==="string"&&/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(token)){index++;return Number(token);}
   throw new Error("invalid");
  };
- const power=()=>{let value=primary();if(normalized[index]==="^"){index++;value=value**power();}return value;};
- const term=()=>{let value=power();while(normalized[index]==="*"||normalized[index]==="/"){const op=normalized[index++],right=power();if(op==="/"&&right===0)throw new Error("division_by_zero");value=op==="*"?value*right:value/right;}return value;};
+ const power=()=>{let value=primary();if(normalized[index]==="^"){index++;value=value**unary();}return value;};
+ const unary=()=>{const token=normalized[index];if(token==="+"||token==="-"){index++;const value=unary();return token==="-"?-value:value;}return power();};
+ const term=()=>{let value=unary();while(normalized[index]==="*"||normalized[index]==="/"){const op=normalized[index++],right=unary();if(op==="/"&&right===0)throw new Error("division_by_zero");value=op==="*"?value*right:value/right;}return value;};
  const expression=()=>{let value=term();while(normalized[index]==="+"||normalized[index]==="-"){const op=normalized[index++],right=term();value=op==="+"?value+right:value-right;}return value;};
  try{const value=expression();return index===normalized.length&&Number.isFinite(value)?value:null;}catch{return null;}
 }
@@ -94,16 +94,21 @@ export function getArithmeticFailure(answer){
 
 export function findArithmeticErrors(answer){
  const errors=[];
+ const stripUnit=(value)=>value.replace(/\s*(?:سم|cm|mm|m|متر)(?:²|2)?\s*$/i,"").trim();
  for(const rawLine of String(answer||"").split(/\r?\n/)){
-  const line=rawLine.replace(/^\s*[-*•\d.)]+\s*/,"").trim();
-  const equals=line.indexOf("=");
-  if(equals<0||line.indexOf("=",equals+1)>=0)continue;
-  const left=evaluateArithmeticExpression(line.slice(0,equals));
-  const rightSource=line.slice(equals+1).replace(/\s*(?:سم|cm|mm|m|متر)(?:²|2)?\s*$/i,"");
-  const right=evaluateArithmeticExpression(rightSource);
-  if(left===null||right===null)continue;
-  const tolerance=1e-9*Math.max(1,Math.abs(left),Math.abs(right));
-  if(Math.abs(left-right)>tolerance)errors.push({equation:line.slice(0,180),expected:left,reported:right});
+  const line=rawLine.replace(/^\s*(?:(?:[-*•])\s+|\d+[.)]\s+)/,"").trim();
+  const parts=line.split("=");
+  if(parts.length<2)continue;
+  for(let index=0;index<parts.length-1;index++){
+   const left=evaluateArithmeticExpression(stripUnit(parts[index]));
+   const right=evaluateArithmeticExpression(stripUnit(parts[index+1]));
+   if(left===null||right===null)continue;
+   const tolerance=1e-9*Math.max(1,Math.abs(left),Math.abs(right));
+   if(Math.abs(left-right)>tolerance){
+    errors.push({equation:line.slice(0,180),expected:left,reported:right});
+    break;
+   }
+  }
  }
  return errors;
 }
@@ -183,12 +188,13 @@ export class UsageCounter extends DurableObject {
      const globalUsed=parseUsageCounter(await tx.get(globalKey));
      const userUsed=parseUsageCounter(await tx.get(userKey));
      if(globalUsed===null||userUsed===null)throw new Error("counter_corrupt");
-     if(globalUsed>=globalLimit||userUsed>=userLimit)return {allowed:false,used:userUsed};
+     if(globalUsed>=globalLimit)return {allowed:false,used:userUsed,projectUsed:globalUsed,limitType:"project"};
+     if(userUsed>=userLimit)return {allowed:false,used:userUsed,projectUsed:globalUsed,limitType:"user"};
      const reservation=crypto.randomUUID();
      await tx.put(globalKey,globalUsed+1);
      await tx.put(userKey,userUsed+1);
      await tx.put("reservation:"+reservation,{globalKey,userKey});
-     return {allowed:true,used:userUsed+1,token:reservation};
+     return {allowed:true,used:userUsed+1,projectUsed:globalUsed+1,token:reservation};
     }
     if(operation==="commit"||operation==="release"){
      if(typeof token!=="string")throw new Error("invalid_token");
@@ -216,7 +222,7 @@ export default{async fetch(request,env,ctx){
  const url=new URL(request.url),origin=request.headers.get("Origin")||"";
  if(request.method==="OPTIONS"){if(!ALLOWED_ORIGINS.has(origin))return new Response(null,{status:403});return new Response(null,{status:204,headers:{"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Methods":"POST, OPTIONS, GET","Access-Control-Allow-Headers":"Content-Type, Authorization","Access-Control-Max-Age":"86400","Vary":"Origin"}});}
  if(origin&&!ALLOWED_ORIGINS.has(origin))return json({error:"Origin not allowed"},403,origin);
- if(url.pathname==="/health"&&request.method==="GET")return json({status:"ready",engine:"Cloudflare Workers AI",model:MODEL,agents:["planner","specialist","reviewer","coordinator"],dailyTaskLimit:DAILY_TASK_LIMIT,defaultOutputTokensPerAgent:MAX_OUTPUT_TOKENS,maxOutputTokensPerAgent:RETRY_OUTPUT_TOKENS,paidProvidersEnabled:false},200,origin);
+ if(url.pathname==="/health"&&request.method==="GET")return json({status:"ready",engine:"Cloudflare Workers AI",model:MODEL,agents:["planner","specialist","reviewer","coordinator"],dailyTaskLimit:DAILY_TASK_LIMIT,dailyUserTaskLimit:DAILY_USER_TASK_LIMIT,defaultOutputTokensPerAgent:MAX_OUTPUT_TOKENS,maxOutputTokensPerAgent:RETRY_OUTPUT_TOKENS,paidProvidersEnabled:false},200,origin);
  if(url.pathname!=="/run"||request.method!=="POST")return json({error:"Not found"},404,origin);
  const authorization=request.headers.get("Authorization")||"";
  if(!authorization.startsWith("Bearer "))return json({error:"A signed-in Supabase session is required."},401,origin);
@@ -232,15 +238,17 @@ export default{async fetch(request,env,ctx){
  if(!ctx?.exports?.UsageCounter)return json({error:"Usage protection is not configured. Please try again later."},503,origin);
  let reservation;
  let reservedUsage=0;
+ let reservedProjectUsage=0;
  try{
   const counterId=ctx.exports.UsageCounter.idFromName("orbit-forge-daily-limits");
   const counter=ctx.exports.UsageCounter.get(counterId);
-  const counterResponse=await counter.fetch("https://usage-counter/reserve",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({operation:"reserve",day,userId:user.id,globalLimit:DAILY_TASK_LIMIT,userLimit:10})});
+  const counterResponse=await counter.fetch("https://usage-counter/reserve",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({operation:"reserve",day,userId:user.id,globalLimit:DAILY_TASK_LIMIT,userLimit:DAILY_USER_TASK_LIMIT})});
   const counterResult=await counterResponse.json();
   if(!counterResponse.ok||!counterResult||typeof counterResult.allowed!=="boolean")return json({error:"Usage protection is temporarily unavailable. Please try again later."},503,origin);
-  if(!counterResult.allowed)return json({error:"The free daily safety limit has been reached. It resets at 00:00 UTC.",dailyLimit:DAILY_TASK_LIMIT,used:counterResult.used},429,origin);
+  if(!counterResult.allowed){const projectLimit=counterResult.limitType==="project";return json({error:projectLimit?"The project daily limit has been reached. It resets at 00:00 UTC.":"Your account daily limit has been reached. It resets at 00:00 UTC.",limitType:counterResult.limitType,dailyLimit:projectLimit?DAILY_TASK_LIMIT:DAILY_USER_TASK_LIMIT,used:projectLimit?counterResult.projectUsed:counterResult.used},429,origin);}
   reservation=counterResult.token;
   reservedUsage=counterResult.used;
+  reservedProjectUsage=counterResult.projectUsed;
  }catch{return json({error:"Usage protection is temporarily unavailable. Please try again later."},503,origin);}
  const finalizeReservation=async(operation)=>{
   if(!reservation)return;
@@ -334,6 +342,6 @@ export default{async fetch(request,env,ctx){
   completedAgents.push({name:"Coordinator",result:final,startedAt:coordinatorStartedAt,completedAt:coordinatorCompletedAt});
   activeAgent=null;
   await finalizeReservation("commit");
-  return json({success:true,engine:"Cloudflare Workers AI",model:MODEL,taskId:crypto.randomUUID(),agents:completedAgents,final,usage:{agentCalls:4,defaultOutputTokensPerAgent:MAX_OUTPUT_TOKENS,maxOutputTokensPerAgent:RETRY_OUTPUT_TOKENS,dailyTaskLimit:DAILY_TASK_LIMIT,dailyTasksUsed:reservedUsage,freeAllocationGuard:"No Gemini, Manus, or paid external provider calls.",retryAttempts:retryCount}},200,origin);
- }catch(error){await finalizeReservation("release");if(!failedAgent&&activeAgent)failedAgent={...activeAgent,completedAt:new Date().toISOString()};const incidentId=crypto.randomUUID();const failure=getWorkflowFailure(error,failureStage,failureAiDiagnostic);console.error("AI workflow failed",{incidentId,...failure});return json({success:false,error:"The AI task could not be completed.",incidentId,...failure,model:MODEL,agents:completedAgents,failedAgent,usage:{dailyTaskLimit:DAILY_TASK_LIMIT,dailyTasksUsed:0,retryAttempts:retryCount}},502,origin);}
+  return json({success:true,engine:"Cloudflare Workers AI",model:MODEL,taskId:crypto.randomUUID(),agents:completedAgents,final,usage:{agentCalls:4,defaultOutputTokensPerAgent:MAX_OUTPUT_TOKENS,maxOutputTokensPerAgent:RETRY_OUTPUT_TOKENS,dailyTaskLimit:DAILY_USER_TASK_LIMIT,dailyTasksUsed:reservedUsage,dailyProjectTaskLimit:DAILY_TASK_LIMIT,dailyProjectTasksUsed:reservedProjectUsage,freeAllocationGuard:"No Gemini, Manus, or paid external provider calls.",retryAttempts:retryCount}},200,origin);
+ }catch(error){await finalizeReservation("release");if(!failedAgent&&activeAgent)failedAgent={...activeAgent,completedAt:new Date().toISOString()};const incidentId=crypto.randomUUID();const failure=getWorkflowFailure(error,failureStage,failureAiDiagnostic);console.error("AI workflow failed",{incidentId,...failure});return json({success:false,error:"The AI task could not be completed.",incidentId,...failure,model:MODEL,agents:completedAgents,failedAgent,usage:{dailyTaskLimit:DAILY_USER_TASK_LIMIT,dailyProjectTaskLimit:DAILY_TASK_LIMIT,dailyTasksUsed:0,retryAttempts:retryCount}},502,origin);}
 }};
