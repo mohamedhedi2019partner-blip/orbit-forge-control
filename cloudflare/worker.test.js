@@ -45,6 +45,11 @@ describe("deployed Worker pure helpers", () => {
     expect(isReviewApproved("مقبول")).toBe(true);
     expect(isReviewApproved("REJECTED: missing requirement")).toBe(false);
     expect(isReviewApproved("not accepted")).toBe(false);
+    expect(isReviewApproved("ACCEPTED, but incorrect")).toBe(false);
+    expect(isReviewApproved("ACCEPTED with reservations")).toBe(false);
+    expect(isReviewApproved("مقبول، لكن توجد أخطاء")).toBe(false);
+    expect(isReviewApproved("ACCEPTED.")).toBe(true);
+    expect(isReviewApproved("مقبول")).toBe(true);
   });
 
   it("detects leaked internal instructions and workflow role labels", async () => {
