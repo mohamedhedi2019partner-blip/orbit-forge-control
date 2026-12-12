@@ -104,7 +104,7 @@ export function getArithmeticFailure(answer,taskPrompt=""){
 
 export function maskArithmeticForReviewer(text,taskPrompt,maskResults=false){
  let masked=String(text||"");
- const expressions=String(taskPrompt||"").match(/\\d+(?:\\s*(?:[×xX*]|÷|\\/|\\+|-)\\s*\\d+){1,5}/g)||[];
+ const expressions=String(taskPrompt||"").match(/\d+(?:\s*(?:[×xX*]|÷|\/|\+|-)\s*\d+){1,5}/g)||[];
  for(const equation of expressions){
   const expected=evaluateArithmeticExpression(equation);
   masked=masked.split(equation).join("[عملية حسابية يتحقق منها النظام آلياً]");
