@@ -183,7 +183,8 @@ export function buildFailedAgentLedger(
   if (!failedRole) return null;
 
   const failedIndex = TASK_ROLES.indexOf(failedRole);
-  const completedByRole = new Map<TaskRole, string>();
+  const now = options.now ?? new Date().toISOString();
+  const completedByRole = new Map<TaskRole, { text: string; startedAt: string; completedAt: string }>();
   if (Array.isArray(workerResult.agents)) {
     for (const item of workerResult.agents) {
       if (!item || typeof item !== "object" || Array.isArray(item)) continue;
@@ -192,11 +193,34 @@ export function buildFailedAgentLedger(
       if (!role || TASK_ROLES.indexOf(role) >= failedIndex ||
           typeof agent.result !== "string" || !agent.result.trim() ||
           completedByRole.has(role)) continue;
-      completedByRole.set(role, agent.result);
+      const startedAt = typeof agent.startedAt === "string" && Number.isFinite(Date.parse(agent.startedAt))
+        ? agent.startedAt
+        : now;
+      const completedAt = typeof agent.completedAt === "string" && Number.isFinite(Date.parse(agent.completedAt))
+        ? agent.completedAt
+        : now;
+      completedByRole.set(role, { text: agent.result, startedAt, completedAt });
     }
   }
 
-  const now = options.now ?? new Date().toISOString();
+  const failedAgent = workerResult.failedAgent &&
+      typeof workerResult.failedAgent === "object" &&
+      !Array.isArray(workerResult.failedAgent)
+    ? workerResult.failedAgent as Record<string, unknown>
+    : {};
+  const failedAgentRole = toTaskRole(failedAgent.name);
+  const failedStartedAt = failedAgentRole === failedRole &&
+      typeof failedAgent.startedAt === "string" && Number.isFinite(Date.parse(failedAgent.startedAt))
+    ? failedAgent.startedAt
+    : now;
+  const failedCompletedAt = failedAgentRole === failedRole &&
+      typeof failedAgent.completedAt === "string" && Number.isFinite(Date.parse(failedAgent.completedAt))
+    ? failedAgent.completedAt
+    : now;
+  const failedOutput = typeof failedAgent.result === "string" && failedAgent.result.trim()
+    ? failedAgent.result.slice(0, 5000)
+    : null;
+
   const createId = options.createId ?? (() => crypto.randomUUID());
   const roles = TASK_ROLES.slice(0, failedIndex + 1)
     .filter((role) => role === failedRole || completedByRole.has(role));
@@ -210,6 +234,9 @@ export function buildFailedAgentLedger(
   const attempt = Number(diagnostic.attempt);
   const tasks = roles.map((role, index) => {
     const failed = role === failedRole;
+    const stage = failed ? null : completedByRole.get(role)!;
+    const startedAt = failed ? failedStartedAt : stage.startedAt;
+    const completedAt = failed ? failedCompletedAt : stage.completedAt;
     return {
       id: ids[index],
       user_id: userId,
@@ -221,23 +248,24 @@ export function buildFailedAgentLedger(
       status: failed ? "failed" : "completed",
       attempt: failed && Number.isInteger(attempt) && attempt > 0 && attempt <= 2 ? attempt : 1,
       input: { workflow_run_id: runId },
-      output: failed ? null : { text: (completedByRole.get(role) ?? "").slice(0, 5000) },
+      output: failed ? (failedOutput ? { text: failedOutput } : null) : { text: stage.text.slice(0, 5000) },
       error: failed ? diagnostic : null,
-      created_at: now,
-      started_at: null,
-      completed_at: now,
-      updated_at: now,
+      created_at: startedAt,
+      started_at: startedAt,
+      completed_at: completedAt,
+      updated_at: completedAt,
     };
   });
   const events = roles.flatMap((role, index) => {
     const failed = role === failedRole;
     return [
       { user_id: userId, task_id: ids[index], event_type: "assigned", from_status: null, to_status: "queued", details: { role } },
+      { user_id: userId, task_id: ids[index], event_type: "started", from_status: "queued", to_status: "in_progress", details: { role } },
       {
         user_id: userId,
         task_id: ids[index],
         event_type: failed ? "failed" : "completed",
-        from_status: "queued",
+        from_status: "in_progress",
         to_status: failed ? "failed" : "completed",
         details: failed ? diagnostic : { provider: "cloudflare_workers_ai" },
       },
