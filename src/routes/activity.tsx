@@ -218,7 +218,7 @@ function ActivityPage() {
                   const incidentId = typeof output.incidentId === "string" ? output.incidentId : "";
                   const rawDiagnostic = output.aiDiagnostic;
                   const diagnostic = rawDiagnostic && typeof rawDiagnostic === "object" && !Array.isArray(rawDiagnostic)
-                    ? rawDiagnostic as { agent?: string; attempt?: number; errorName?: string; message?: string; status?: number; code?: string; requestId?: string }
+                    ? rawDiagnostic as { agent?: string; attempt?: number; errorName?: string; message?: string; status?: number; code?: string; requestId?: string; outputValidation?: unknown }
                     : null;
                   const outputValidation = getOutputValidationSummary(diagnostic?.outputValidation);
                   const agents = Array.isArray(output.agents) ? output.agents as { name?: string; result?: string }[] : [];
