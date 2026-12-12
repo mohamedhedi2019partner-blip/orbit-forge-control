@@ -1,8 +1,37 @@
 import { describe, expect, it } from "vitest";
 // @ts-ignore Cloudflare Worker module is plain JavaScript.
-import { cleanText, extractText, getAiErrorDiagnostic, getWorkflowFailure, isReviewApproved, looksCorrupt, parseUsageCounter, UsageCounter, validateAgentOutput, buildAgentRunOptions, inspectResponseShape, REVIEWER_INSTRUCTION, SPECIALIST_INSTRUCTION } from "../../cloudflare/worker.js";
+import { cleanText, extractText, getAiErrorDiagnostic, getWorkflowFailure, getArithmeticFailure, maskArithmeticForReviewer, isReviewApproved, looksCorrupt, parseUsageCounter, UsageCounter, validateAgentOutput, buildAgentRunOptions, inspectResponseShape, REVIEWER_INSTRUCTION, SPECIALIST_INSTRUCTION } from "../../cloudflare/worker.js";
 
 describe("Cloudflare Worker output validation", () => {
+  it("checks arithmetic requested by the user even when the answer omits an equation", () => {
+    expect(getArithmeticFailure("17 × 23 تساوي 391. هاذي هي النتيجة.", "احسب 17 × 23، وفسّر النتيجة باللهجة التونسية في جملتين.")).toBe(null);
+  });
+
+  it("rejects an answer that omits or misstates the result of requested arithmetic", () => {
+    expect(getArithmeticFailure("النتيجة هي 392.", "احسب 17 × 23")).toMatchObject({
+      equation: "17 × 23", expected: 391, reported: null,
+    });
+    expect(getArithmeticFailure("17 × 23 = 392", "احسب 17 × 23")).toMatchObject({
+      equation: "17 × 23 = 392", expected: 391, reported: 392,
+    });
+  });
+
+  it("redacts verified arithmetic from the Reviewer task and answer", () => {
+    const prompt = "احسب 17 × 23، وفسّر النتيجة باللهجة التونسية.";
+    const answer = "17 × 23 تساوي 391. هاذي هي النتيجة.";
+    const reviewerTask = maskArithmeticForReviewer(prompt, prompt);
+    const reviewerAnswer = maskArithmeticForReviewer(answer, prompt, true);
+    expect(reviewerTask).not.toContain("17 × 23");
+    expect(reviewerTask).toContain("عملية حسابية يتحقق منها النظام آلياً");
+    expect(reviewerAnswer).not.toContain("17 × 23");
+    expect(reviewerAnswer).not.toContain("391");
+    expect(reviewerAnswer).toContain("هاذي هي النتيجة");
+  });
+
+  it("leaves text unchanged when the original task contains no arithmetic", () => {
+    expect(maskArithmeticForReviewer("اكتب تحية قصيرة", "اكتب تحية قصيرة")).toBe("اكتب تحية قصيرة");
+  });
+
   it("extracts the documented response field", () => {
     expect(extractText({ response: "إجابة سليمة" })).toBe("إجابة سليمة");
   });
@@ -88,7 +117,7 @@ describe("Cloudflare Worker output validation", () => {
   });
 
   it("gives Reviewer an evidence-based rubric and preserves actionable rejection reasons", () => {
-    expect(REVIEWER_INSTRUCTION).toContain("Independently recalculate any arithmetic");
+    expect(REVIEWER_INSTRUCTION).toContain("validates requested arithmetic deterministically");
     expect(REVIEWER_INSTRUCTION).toContain("Do not reject for stylistic preference");
     expect(REVIEWER_INSTRUCTION).toContain("concrete factual error");
     expect(REVIEWER_INSTRUCTION).toContain("REJECTED: followed by the specific unmet requirement");
