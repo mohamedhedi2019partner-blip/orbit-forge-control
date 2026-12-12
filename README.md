@@ -33,7 +33,7 @@ A connected ChatGPT connector, a GitHub repository connection, or a hosting depl
 
 - Supabase is connected to the application for authentication and persisted workflow data.
 - The browser uses a Supabase publishable key; privileged service-role credentials must remain server-side and must never be exposed in frontend code.
-- Supabase row-level security (RLS) is enabled on the application ledger tables. Review policies before changing access patterns.
+- Supabase row-level security (RLS) is enabled on the application ledger tables; user-owned rows are restricted by `auth.uid()`. The current Supabase security advisor reports that leaked-password protection is disabled. This account-level Auth setting remains a recommended manual security improvement and has not been changed.
 - The Worker requires a valid Supabase bearer session before accepting workflow execution requests.
 - Daily usage protection is implemented through a Cloudflare Durable Object counter.
 - Do not run live AI workflows, paid-provider calls, or deployment operations without explicit approval.
