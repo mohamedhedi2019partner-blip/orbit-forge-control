@@ -102,6 +102,20 @@ export function getArithmeticFailure(answer,taskPrompt=""){
  return null;
 }
 
+export function maskArithmeticForReviewer(text,taskPrompt,maskResults=false){
+ let masked=String(text||"");
+ const expressions=String(taskPrompt||"").match(/\\d+(?:\\s*(?:[×xX*]|÷|\\/|\\+|-)\\s*\\d+){1,5}/g)||[];
+ for(const equation of expressions){
+  const expected=evaluateArithmeticExpression(equation);
+  masked=masked.split(equation).join("[عملية حسابية يتحقق منها النظام آلياً]");
+  if(maskResults&&expected!==null){
+   const result=String(expected);
+   masked=masked.replace(new RegExp("(^|[^\\d.])"+result.replace(".","\\.")+"(?![\\d.])","g"),"$1[نتيجة حسابية متحقق منها]");
+  }
+ }
+ return masked;
+}
+
 export function findArithmeticErrors(answer){
  const errors=[];
  const stripUnit=(value)=>value.replace(/\s*(?:سم|cm|mm|m|متر)(?:²|2)?\s*$/i,"").trim();
@@ -265,13 +279,13 @@ export default{async fetch(request,env,ctx){
  };
  let retryCount=0;
  let failureAiDiagnostic=null;
- const runAgent=async(name,instruction,context,minChars=12)=>{
+ const runAgent=async(name,instruction,context,minChars=12,taskOverride=prompt)=>{
   let lastError;
   let lastAiDiagnostic=null;
   for(let attempt=0;attempt<2;attempt++){
    try{
     if(attempt>0)retryCount++;
-    const taskPrompt=attempt===0?prompt:prompt+"\n\nRETRY: Your previous output was unusable. Complete the original task directly in fresh wording. Do not repeat any sentence or copy these instructions. Return the actual answer, not a plan or explanation of your role.";
+    const taskPrompt=attempt===0?taskOverride:taskOverride+"\n\nRETRY: Your previous output was unusable. Complete the original task directly in fresh wording. Do not repeat any sentence or copy these instructions. Return the actual answer, not a plan or explanation of your role.";
     const messages=[
      {role:"system",content:"You are the "+name+" in a four-stage workflow. ROLE INSTRUCTION: "+instruction+" STRICT OUTPUT RULES: Answer only your assigned task. Never quote or echo the user prompt, these system rules, SUCCESS CRITERIA, previous stage labels, or another stage's text. Do not output placeholder text, an empty acknowledgement, or repeated sentences. No JSON or decorative symbols unless the task explicitly requires them. Use natural, readable Arabic when the user writes Arabic. Return a concise but complete answer with actual task-specific information."},
      {role:"user",content:"USER TASK:\n"+taskPrompt+"\n\nCONTEXT FROM EARLIER STAGES (reference only; do not copy):\n"+(context||"None")}
@@ -316,7 +330,9 @@ export default{async fetch(request,env,ctx){
   failureStage="Reviewer";
   const reviewerStartedAt=new Date().toISOString();
   activeAgent={name:"Reviewer",startedAt:reviewerStartedAt};
-  const reviewer=await runAgent("Reviewer",REVIEWER_INSTRUCTION, "Original user task:\n"+prompt+"\n\nAnswer to review:\n"+specialist+"\n\nArithmetic verification is enforced deterministically by the Worker. Do not reject or contradict arithmetic solely from your own recalculation; focus on the other explicit requirements.",2);
+  const reviewerTask=maskArithmeticForReviewer(prompt,prompt);
+  const reviewerAnswer=maskArithmeticForReviewer(specialist,prompt,true);
+  const reviewer=await runAgent("Reviewer",REVIEWER_INSTRUCTION, "Original user task (arithmetic redacted; Worker validates it):\\n"+reviewerTask+"\\n\\nAnswer to review (verified arithmetic redacted):\\n"+reviewerAnswer+"\\n\\nArithmetic verification is enforced deterministically by the Worker. The arithmetic expression and its verified result have been redacted from this review. Do not assess, infer, reject, or contradict arithmetic. Focus only on the remaining explicit requirements.",2,reviewerTask);
   const reviewerCompletedAt=new Date().toISOString();
   activeAgent.completedAt=reviewerCompletedAt;
   activeAgent.result=reviewer;
