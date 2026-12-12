@@ -91,7 +91,6 @@ export function buildCompletedAgentLedger(
     updated_at: (byRole.get(role) as { completedAt: string }).completedAt,
   }));
   const events = TASK_ROLES.flatMap((role, index): LedgerEventRow[] => {
-    const timing = byRole.get(role) as { startedAt: string; completedAt: string };
     return [
       {
         user_id: userId,
@@ -108,7 +107,6 @@ export function buildCompletedAgentLedger(
         from_status: "queued",
         to_status: "in_progress",
         details: { role },
-        created_at: timing.startedAt,
       },
       {
         user_id: userId,
