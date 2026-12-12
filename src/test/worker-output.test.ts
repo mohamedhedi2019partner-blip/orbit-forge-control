@@ -251,3 +251,8 @@ describe("Cloudflare Durable Object usage reservations", () => {
       operation: "release", day: "2026-12-11", userId: "user-a", token: reserved.token,
     });
     const next = await send(counter, {
+      operation: "reserve", day: "2026-12-11", userId: "user-a", globalLimit: 1, userLimit: 1,
+    });
+    expect(next.allowed).toBe(true);
+  });
+});
