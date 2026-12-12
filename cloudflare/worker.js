@@ -110,7 +110,7 @@ export function maskArithmeticForReviewer(text,taskPrompt,maskResults=false){
   masked=masked.split(equation).join("[عملية حسابية يتحقق منها النظام آلياً]");
   if(maskResults&&expected!==null){
    const result=String(expected);
-   masked=masked.replace(new RegExp("(^|[^\\d.])"+result.replace(".","\\.")+"(?![\\d.])","g"),"$1[نتيجة حسابية متحقق منها]");
+   masked=masked.split(result).join("[نتيجة حسابية متحقق منها]");
   }
  }
  return masked;
