@@ -4,6 +4,9 @@ import { EmptyState, Notice, PageHeader } from "@/components/hub/PageHeader";
 import { demoEvents, integrationName, type ActivityEvent } from "@/lib/hub-data";
 import { supabase } from "@/integrations/supabase/client";
 import { getOutputValidationSummary } from "@/lib/activity-diagnostics";
+import { agentEventLabel, agentRoleLabel, agentStatusLabel, summarizeAgentTaskEvents, toAgentTaskDisplayRows } from "@/lib/agent-ledger-display";
+
+type AgentTaskHistoryItem = ReturnType<typeof toAgentTaskDisplayRows>[number];
 
 type RunHistoryItem = {
   id: string;
@@ -51,6 +54,9 @@ function EventList({ events }: { events: ActivityEvent[] }) {
 function ActivityPage() {
   const [realEvents, setRealEvents] = useState<ActivityEvent[]>([]);
   const [runs, setRuns] = useState<RunHistoryItem[]>([]);
+  const [agentTasks, setAgentTasks] = useState<AgentTaskHistoryItem[]>([]);
+  const [agentEvents, setAgentEvents] = useState<Record<string, string[]>>({});
+  const [ledgerError, setLedgerError] = useState("");
   const [loading, setLoading] = useState(true);
   const [hasSession, setHasSession] = useState<boolean | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -67,6 +73,9 @@ function ActivityPage() {
         setHasSession(false);
         setRuns([]);
         setRealEvents([]);
+        setAgentTasks([]);
+        setAgentEvents({});
+        setLedgerError("");
         setLoadError("سجّل الدخول باش تشوف سجلّ التشغيل الخاص بحسابك.");
         setLoading(false);
         return;
@@ -95,7 +104,8 @@ function ActivityPage() {
         if (logResponse.error) throw logResponse.error;
         if (!active || currentRequest !== requestId) return;
 
-        setRuns((runResponse.data ?? []) as RunHistoryItem[]);
+        const loadedRuns = (runResponse.data ?? []) as RunHistoryItem[];
+        setRuns(loadedRuns);
         setRealEvents((logResponse.data ?? []).map((event) => ({
           id: event.id,
           source: "real" as const,
@@ -103,6 +113,47 @@ function ActivityPage() {
           service: event.provider ?? undefined,
           at: event.created_at,
         })));
+
+        setLedgerError("");
+        const runIds = loadedRuns.map((run) => run.id);
+        if (runIds.length === 0) {
+          setAgentTasks([]);
+          setAgentEvents({});
+        } else {
+          const taskResponse = await supabase.from("agent_tasks")
+            .select("id,workflow_run_id,role,status,provider,model,output,error,created_at,completed_at")
+            .eq("user_id", session.user.id)
+            .in("workflow_run_id", runIds)
+            .order("created_at", { ascending: true })
+            .limit(80);
+          if (!active || currentRequest !== requestId) return;
+          if (taskResponse.error) {
+            setAgentTasks([]);
+            setAgentEvents({});
+            setLedgerError("تعذّر تحميل تفاصيل الوكلاء المحفوظة.");
+          } else {
+            const loadedTasks = toAgentTaskDisplayRows(taskResponse.data);
+            setAgentTasks(loadedTasks);
+            const taskIds = loadedTasks.map((task) => task.id);
+            if (taskIds.length === 0) {
+              setAgentEvents({});
+            } else {
+              const eventResponse = await supabase.from("agent_task_events")
+                .select("id,task_id,event_type,created_at")
+                .eq("user_id", session.user.id)
+                .in("task_id", taskIds)
+                .order("created_at", { ascending: true })
+                .limit(160);
+              if (!active || currentRequest !== requestId) return;
+              if (eventResponse.error) {
+                setAgentEvents({});
+                setLedgerError("تم تحميل مهام الوكلاء، لكن تعذّر تحميل أحداثها.");
+              } else {
+                setAgentEvents(summarizeAgentTaskEvents(eventResponse.data));
+              }
+            }
+          }
+        }
       } catch (cause) {
         if (active && currentRequest === requestId) {
           setLoadError(cause instanceof Error ? cause.message : "تعذّر تحميل سجلّ التشغيل.");
@@ -153,6 +204,7 @@ function ActivityPage() {
 
       <section className="mb-8">
         <h2 className="mb-3 text-lg font-semibold">سجل تشغيل المهام</h2>
+        {ledgerError && <p role="status" className="mb-3 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">{ledgerError}</p>}
         {loading ? <p className="text-sm text-muted-foreground">جارٍ تحميل سجلّ المهام…</p>
           : hasSession === true && !loadError && runs.length === 0
             ? <EmptyState title="ما فماش عمليات مسجّلة">عمليات الفريق الحقيقية ستظهر هنا.</EmptyState>
@@ -170,6 +222,7 @@ function ActivityPage() {
                     : null;
                   const outputValidation = getOutputValidationSummary(diagnostic?.outputValidation);
                   const agents = Array.isArray(output.agents) ? output.agents as { name?: string; result?: string }[] : [];
+                  const persistedTasks = agentTasks.filter((task) => task.workflow_run_id === run.id);
                   return (
                     <li key={run.id} className="rounded-xl border border-border bg-card p-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -210,12 +263,33 @@ function ActivityPage() {
                           </dl>
                         </div>}
                       </div>}
-                      {agents.length > 0 && <div className="mt-3 space-y-2 border-t border-border pt-3">
-                        {agents.map((agent, index) => <div key={agent.name ?? index}>
-                          <p className="text-xs font-semibold">{agent.name ?? `المرحلة ${index + 1}`}</p>
-                          <p className="mt-1 whitespace-pre-wrap text-sm text-muted-foreground">{agent.result}</p>
-                        </div>)}
-                      </div>}
+                      {persistedTasks.length > 0 ? (
+                        <div className="mt-3 space-y-3 border-t border-border pt-3">
+                          <p className="text-sm font-semibold">تفاصيل الوكلاء المحفوظة</p>
+                          {persistedTasks.map((task) => (
+                            <div key={task.id} className="rounded-lg border border-border/70 p-3">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <p className="text-sm font-semibold">{agentRoleLabel(task.role)}</p>
+                                <span className="text-xs text-muted-foreground">{agentStatusLabel(task.status)}</span>
+                              </div>
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                الأحداث: {(agentEvents[task.id] ?? []).map(agentEventLabel).join(" ← ") || "لا توجد أحداث مسجّلة"}
+                              </p>
+                              {task.outputText && <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">{task.outputText}</p>}
+                              {task.errorText && <p className="mt-2 text-sm text-destructive">{task.errorText}</p>}
+                              <p className="mt-2 text-[11px] text-muted-foreground" dir="ltr">{task.provider}{task.model ? ` · ${task.model}` : ""}</p>
+                            </div>
+                          ))}
+                        </div>
+                      ) : agents.length > 0 ? (
+                        <div className="mt-3 space-y-2 border-t border-border pt-3">
+                          <p className="text-xs text-muted-foreground">نتائج الوكلاء محفوظة مع المهمة، لكن سجلّ المراحل التفصيلي غير متاح لهذه العملية.</p>
+                          {agents.map((agent, index) => <div key={agent.name ?? index}>
+                            <p className="text-xs font-semibold">{agent.name ?? `المرحلة ${index + 1}`}</p>
+                            <p className="mt-1 whitespace-pre-wrap text-sm text-muted-foreground">{agent.result}</p>
+                          </div>)}
+                        </div>
+                      ) : null}
                     </li>
                   );
                 })}
