@@ -27,7 +27,7 @@ export function extractText(value,depth=0){
 export function cleanText(result){
  let s=extractText(result)
   .replace(/[\u200B-\u200D\uFEFF]/g,"")
-  .replace(/\n/g,"\n").replace(/\\r/g,"\r").replace(/\\t/g," ")
+  .replace(/\\n/g,"\n").replace(/\\r/g,"\r").replace(/\\t/g," ")
   .replace(/\\\\([*_#>])/g,"$1").replace(/\*\*/g,"").replace(/\*/g,"")
   .replace(/[ \t]+/g," ").replace(/\r\n/g,"\n").trim();
  return s.split("\n").map(line=>line.trim()).filter(Boolean).join("\n").slice(0,5000);
