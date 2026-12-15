@@ -293,8 +293,6 @@ function ActivityPage() {
               </ul>
               : null}
       </section>
-
->
     </>
   );
 }
