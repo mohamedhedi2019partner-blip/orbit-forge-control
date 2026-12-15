@@ -116,8 +116,14 @@ export function maskArithmeticForReviewer(text,taskPrompt,maskResults=false){
  return masked;
 }
 
+export function maskSentenceCountRequirementForReviewer(text){
+ return String(text||"")
+  .replace(/\\b(?:exactly\\s+)?\\d+\\s+sentences?\\b/gi,"[sentence count checked automatically]")
+  .replace(/\\b(?:in\\s+)?(?:one|two|three|four|five)\\s+sentences?\\b/gi,"[sentence count checked automatically]")
+  .replace(/جملة واحدة|جملتين|ثلاث جمل|ثلاثة جمل|أربع جمل|أربعة جمل|خمسة جمل/g,"[عدد الجمل متحقق منه آلياً]");
+}
 export function buildReviewerTask(task,answer){
- return "Original user task (arithmetic redacted; Worker validates it):\n"+String(task||"")+"\n\nAnswer to review (verified arithmetic redacted):\n"+String(answer||"")+"\n\nArithmetic verification is enforced deterministically by the Worker. The arithmetic expression and its verified result have been redacted from this review. Do not assess, infer, reject, or contradict arithmetic. Focus only on the remaining explicit requirements.";
+ return "Original user task (arithmetic and sentence-count requirements redacted; Worker validates both):\\n"+String(task||"")+"\\n\\nAnswer to review (verified arithmetic redacted):\\n"+String(answer||"")+"\\n\\nArithmetic and requested sentence count are enforced deterministically by the Worker. Do not assess, infer, reject, or contradict either requirement. Focus only on the remaining explicit requirements.";
 }
 
 export function maskArithmeticClaimsForReviewer(text){
@@ -385,7 +391,7 @@ export default{async fetch(request,env,ctx){
    failureStage="Reviewer";
    reviewerStartedAt=new Date().toISOString();
    activeAgent={name:"Reviewer",startedAt:reviewerStartedAt};
-   const reviewerTask=maskArithmeticForReviewer(prompt,prompt);
+   const reviewerTask=maskSentenceCountRequirementForReviewer(maskArithmeticForReviewer(prompt,prompt));
    const reviewerAnswer=maskArithmeticClaimsForReviewer(maskArithmeticForReviewer(specialist,prompt,true));
    const reviewerInput=buildReviewerTask(reviewerTask,reviewerAnswer);
    reviewer=await runAgent("Reviewer",REVIEWER_INSTRUCTION,"",2,reviewerInput);
@@ -420,6 +426,15 @@ export default{async fetch(request,env,ctx){
    failedAgent={...activeAgent,completedAt:new Date().toISOString(),result:reason};
    activeAgent=null;
    throw new Error("Coordinator final answer rejected: "+reason.slice(0,180));
+  }
+  const coordinatorSentenceFailure=getSentenceCountFailure(final,prompt);
+  if(coordinatorSentenceFailure){
+   retryCount++;
+   const required=coordinatorSentenceFailure.required;
+   const correctedFinal=await runAgent("Coordinator","Rewrite the complete final answer in exactly "+required+" sentences. Preserve all correct facts and calculations. Return only the final answer.", "Original user task:\\n"+prompt+"\\n\\nPrevious final answer:\\n"+final+"\\n\\nRequired correction: "+coordinatorSentenceFailure.message,3,prompt+"\\n\\nFORMAT CORRECTION: Return the complete final answer in exactly "+required+" sentences. No extra introduction or closing sentence.");
+   const remainingSentenceFailure=getSentenceCountFailure(correctedFinal,prompt);
+   if(remainingSentenceFailure)throw new Error("Coordinator could not satisfy the requested sentence count: "+remainingSentenceFailure.message);
+   final=correctedFinal;
   }
   const coordinatorCompletedAt=new Date().toISOString();
   completedAgents.push({name:"Coordinator",result:final,startedAt:coordinatorStartedAt,completedAt:coordinatorCompletedAt});
