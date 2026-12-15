@@ -117,8 +117,8 @@ export function maskArithmeticForReviewer(text,taskPrompt,maskResults=false){
 }
 
 export function maskArithmeticClaimsForReviewer(text){
- return String(text||"").split(/(?<=[.!؟])|\\n/).map(sentence=>{
-  if(/\\d+\\s*(?:[×xX*÷/=+\\-])\\s*\\d+/.test(sentence))return "[شرح حسابي يتحقق منه النظام آلياً]";
+ return String(text||"").split(/(?<=[.!؟])|\n/).map(sentence=>{
+  if(/\d+\s*(?:[×xX*÷/=+\-])\s*\d+/.test(sentence))return "[شرح حسابي يتحقق منه النظام آلياً]";
   return sentence;
  }).join("");
 }
