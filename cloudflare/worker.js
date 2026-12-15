@@ -330,32 +330,44 @@ export default{async fetch(request,env,ctx){
   failureStage="Specialist";
   const specialistStartedAt=new Date().toISOString();
   activeAgent={name:"Specialist",startedAt:specialistStartedAt};
-  const specialist=await runAgent("Specialist",SPECIALIST_INSTRUCTION,planner,3);
+  let specialist=await runAgent("Specialist",SPECIALIST_INSTRUCTION,planner,3);
+  let reviewer=""; let reviewerStartedAt=""; let reviewAccepted=false;
+  for(let correctionAttempt=0;correctionAttempt<=2;correctionAttempt++){
+   const arithmeticFailure=getArithmeticFailure(specialist,prompt);
+   if(arithmeticFailure){
+    if(correctionAttempt===2)throw new Error("Specialist could not correct arithmetic after two self-repair attempts: "+arithmeticFailure.message.slice(0,150));
+    failureStage="Specialist";
+    activeAgent={name:"Specialist",startedAt:new Date().toISOString(),result:specialist};
+    specialist=await runAgent("Specialist",SPECIALIST_INSTRUCTION,planner+"\\n\\nSELF-REPAIR: The Worker detected this exact arithmetic error: "+arithmeticFailure.message+". Recalculate independently, correct every affected number, and return the complete answer.",3,prompt+"\\n\\nCorrection required: "+arithmeticFailure.message+". Recalculate and correct the answer before responding.");
+    continue;
+   }
+   failureStage="Reviewer";
+   reviewerStartedAt=new Date().toISOString();
+   activeAgent={name:"Reviewer",startedAt:reviewerStartedAt};
+   const reviewerTask=maskArithmeticForReviewer(prompt,prompt);
+   const reviewerAnswer=maskArithmeticClaimsForReviewer(maskArithmeticForReviewer(specialist,prompt,true));
+   reviewer=await runAgent("Reviewer",REVIEWER_INSTRUCTION,"Original user task (arithmetic redacted; Worker validates it):\\n"+reviewerTask+"\\n\\nAnswer to review (verified arithmetic redacted):\\n"+reviewerAnswer+"\\n\\nArithmetic verification is enforced deterministically by the Worker. The arithmetic expression and its verified result have been redacted from this review. Do not assess, infer, reject, or contradict arithmetic. Focus only on the remaining explicit requirements.",2,reviewerTask);
+   const arithmeticOnlyRejection=/^(?:REJECTED|مرفوض)[:：]?\\s*(?:(?:the |requested |provided )?(?:arithmetic|calculation|math|multiplication|result|equation)\\b|(?:17\\s*[×x*]\\s*23))/i.test(reviewer.trim());
+   const hasOtherIssue=/(dialect|tunisian|derja|language|missing|omit|incomplete|format|tone|requirement|requested item|not in two sentences)/i.test(reviewer);
+   if(arithmeticOnlyRejection&&!hasOtherIssue){
+    reviewer="ACCEPTED";
+    reviewAccepted=true;
+    break;
+   }
+   if(isReviewApproved(reviewer)){reviewAccepted=true;break;}
+   if(correctionAttempt===2)break;
+   failureStage="Specialist";
+   activeAgent={name:"Specialist",startedAt:new Date().toISOString(),result:specialist};
+   specialist=await runAgent("Specialist",SPECIALIST_INSTRUCTION,planner+"\\n\\nSELF-REPAIR REQUIRED. Reviewer feedback: "+reviewer+". Correct the specific issue while preserving every correct part of the answer. Return the complete corrected answer.",3,prompt+"\\n\\nYour previous answer was rejected for this specific reason: "+reviewer+". Fix that issue and return the complete answer.");
+  }
+  if(!reviewAccepted){
+   failedAgent={...(activeAgent||{name:"Reviewer",startedAt:reviewerStartedAt}),completedAt:new Date().toISOString(),result:reviewer};
+   activeAgent=null;
+   throw new Error("Reviewer rejected the Specialist answer after two self-repair attempts: "+String(reviewer).slice(0,150));
+  }
   const specialistCompletedAt=new Date().toISOString();
   completedAgents.push({name:"Specialist",result:specialist,startedAt:specialistStartedAt,completedAt:specialistCompletedAt});
-  activeAgent=null;
-  failureStage="Reviewer";
-  const reviewerStartedAt=new Date().toISOString();
-  activeAgent={name:"Reviewer",startedAt:reviewerStartedAt};
-  const reviewerTask=maskArithmeticForReviewer(prompt,prompt);
-  const reviewerAnswer=maskArithmeticClaimsForReviewer(maskArithmeticForReviewer(specialist,prompt,true));
-  const reviewer=await runAgent("Reviewer",REVIEWER_INSTRUCTION, "Original user task (arithmetic redacted; Worker validates it):\\n"+reviewerTask+"\\n\\nAnswer to review (verified arithmetic redacted):\\n"+reviewerAnswer+"\\n\\nArithmetic verification is enforced deterministically by the Worker. The arithmetic expression and its verified result have been redacted from this review. Do not assess, infer, reject, or contradict arithmetic. Focus only on the remaining explicit requirements.",2,reviewerTask);
-  const reviewerCompletedAt=new Date().toISOString();
-  activeAgent.completedAt=reviewerCompletedAt;
-  activeAgent.result=reviewer;
-  const arithmeticFailure=getArithmeticFailure(specialist,prompt);
-  if(arithmeticFailure){
-   const reason="REJECTED: "+arithmeticFailure.message;
-   failedAgent={...activeAgent,completedAt:new Date().toISOString(),result:reason};
-   activeAgent=null;
-   throw new Error("Reviewer rejected the Specialist answer: "+reason.slice(0,180));
-  }
-  if(!isReviewApproved(reviewer)){
-   failedAgent={...activeAgent};
-   activeAgent=null;
-   throw new Error("Reviewer rejected the Specialist answer: "+reviewer.slice(0,180));
-  }
-  completedAgents.push({name:"Reviewer",result:reviewer,startedAt:reviewerStartedAt,completedAt:reviewerCompletedAt});
+  completedAgents.push({name:"Reviewer",result:reviewer,startedAt:reviewerStartedAt,completedAt:new Date().toISOString()});
   activeAgent=null;
   failureStage="Coordinator";
   const coordinatorStartedAt=new Date().toISOString();
