@@ -140,7 +140,7 @@ describe("deployed Worker pure helpers", () => {
     const masked = maskSentenceCountRequirementForReviewer("Answer in exactly 2 sentences and explain the result");
     expect(masked).toContain("[sentence count checked automatically]");
     const reviewTask = buildReviewerTask(masked, "A correct answer.");
-    expect(reviewTask).toContain("Do not assess, infer, reject, or contradict either requirement.");
+    expect(reviewTask).toContain("Do not infer that an explanation is missing because its numbers are redacted.");
   });
 
   it("recognizes arithmetic-only reviewer rejection after deterministic validation", async () => {
