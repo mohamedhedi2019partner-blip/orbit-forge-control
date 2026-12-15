@@ -155,9 +155,12 @@ describe("deployed Worker pure helpers", () => {
     expect(isSentenceCountOnlyRejection("REJECTED: The arithmetic is incorrect; the answer contains three sentences.")).toBe(false);
   });
 
-  it("recognizes arithmetic-only reviewer rejection after deterministic validation", async () => {
+  it("recognizes arithmetic-only rejection when the reviewer positively mentions dialect", async () => {
     const { isArithmeticOnlyRejection } = await loadWorkerUtilities();
+    expect(isArithmeticOnlyRejection("REJECTED: The arithmetic calculation is incorrect. The explanation uses natural Tunisian Arabic (Derja) appropriately.")).toBe(true);
     expect(isArithmeticOnlyRejection("REJECTED: arithmetic result is incorrect")).toBe(true);
+    expect(isArithmeticOnlyRejection("REJECTED: The arithmetic is wrong and the answer is not in Tunisian Derja.")).toBe(false);
+    expect(isArithmeticOnlyRejection("REJECTED: arithmetic result is incorrect; a requested item is missing.")).toBe(false);
     expect(isArithmeticOnlyRejection("REJECTED: the answer must contain exactly 2 sentences")).toBe(false);
   });
 
