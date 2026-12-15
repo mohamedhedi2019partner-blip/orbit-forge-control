@@ -24,7 +24,7 @@ jobs:
       - name: Run tests
         run: bun run test
       - name: Run ESLint checks (existing formatting debt excluded)
-        run: bun run lint -- --rule "prettier/prettier: off"
+        run: 'bun run lint -- --rule "prettier/prettier: off"'
       - name: Check Cloudflare Worker syntax
         run: node --check cloudflare/worker.js
       - name: Build production app
