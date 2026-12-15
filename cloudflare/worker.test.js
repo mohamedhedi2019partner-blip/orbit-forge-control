@@ -159,16 +159,16 @@ describe("deployed Worker pure helpers", () => {
   it("reports the default and maximum retry token ceilings separately", async () => {
     const { MAX_OUTPUT_TOKENS, RETRY_OUTPUT_TOKENS } = await loadWorkerUtilities();
     expect(MAX_OUTPUT_TOKENS).toBe(1024);
-    expect(RETRY_OUTPUT_TOKENS).toBe(2048);
+    expect(RETRY_OUTPUT_TOKENS).toBe(4096);
   });
 
   it("uses a larger retry budget only after a truncated response", async () => {
     const { buildAgentRunOptions, getAgentOutputTokenLimit } = await loadWorkerUtilities();
     expect(getAgentOutputTokenLimit(0, null)).toBe(1024);
     expect(getAgentOutputTokenLimit(1, { reason: "empty_output" })).toBe(1024);
-    expect(getAgentOutputTokenLimit(1, { reason: "truncated_output" })).toBe(2048);
-    const retry = buildAgentRunOptions([{ role: "user", content: "test" }], 0.35, 2048);
-    expect(retry.max_completion_tokens).toBe(2048);
+    expect(getAgentOutputTokenLimit(1, { reason: "truncated_output" })).toBe(4096);
+    const retry = buildAgentRunOptions([{ role: "user", content: "test" }], 0.35, 4096);
+    expect(retry.max_completion_tokens).toBe(4096);
   });
 
   it("rejects apparently non-empty output when the provider reports token truncation", async () => {
