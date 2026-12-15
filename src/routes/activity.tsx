@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { EmptyState, Notice, PageHeader } from "@/components/hub/PageHeader";
-import { demoEvents, integrationName, type ActivityEvent } from "@/lib/hub-data";
+import { integrationName, type ActivityEvent } from "@/lib/hub-data";
 import { supabase } from "@/integrations/supabase/client";
 import { getOutputValidationSummary } from "@/lib/activity-diagnostics";
 import { agentEventLabel, agentRoleLabel, agentStatusLabel, summarizeAgentTaskEvents, toAgentTaskDisplayRows } from "@/lib/agent-ledger-display";
@@ -21,7 +21,7 @@ export const Route = createFileRoute("/activity")({
   head: () => ({
     meta: [
       { title: "سجل النشاط — AI Hub" },
-      { name: "description", content: "سجل الأحداث مع فصل البيانات التجريبية عن الحقيقية." },
+      { name: "description", content: "سجل الأحداث الحقيقية المسجلة من التطبيق." },
       { property: "og:title", content: "سجل النشاط — AI Hub" },
       { property: "og:description", content: "سجل الأحداث مع فصل البيانات التجريبية عن الحقيقية." },
       { property: "og:type", content: "website" },
@@ -42,9 +42,7 @@ function EventList({ events }: { events: ActivityEvent[] }) {
               {new Date(e.at).toISOString().slice(0, 16).replace("T", " ")} UTC{e.service ? ` · ${integrationName(e.service)}` : ""}
             </p>
           </div>
-          <span className={e.source === "demo" ? "h-fit rounded bg-secondary px-2 py-0.5 text-xs text-muted-foreground" : "h-fit rounded bg-success/15 px-2 py-0.5 text-xs text-success"}>
-            {e.source === "demo" ? "تجريبي · Démo" : "حقيقي · Réel"}
-          </span>
+          <span className="h-fit rounded bg-success/15 px-2 py-0.5 text-xs text-success">حقيقي · Réel</span>
         </li>
       ))}
     </ul>
@@ -108,7 +106,6 @@ function ActivityPage() {
         setRuns(loadedRuns);
         setRealEvents((logResponse.data ?? []).map((event) => ({
           id: event.id,
-          source: "real" as const,
           title: event.title,
           service: event.provider ?? undefined,
           at: event.created_at,
@@ -297,11 +294,7 @@ function ActivityPage() {
               : null}
       </section>
 
-      <section>
-        <h2 className="mb-3 text-lg font-semibold">أحداث تجريبية محلية</h2>
-        <Notice>هذه أمثلة ثابتة لعرض الشكل فقط، ولا تمثل أي عملية حقيقية.</Notice>
-        <EventList events={demoEvents} />
-      </section>
+>
     </>
   );
 }
