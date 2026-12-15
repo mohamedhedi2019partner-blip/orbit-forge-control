@@ -116,6 +116,10 @@ export function maskArithmeticForReviewer(text,taskPrompt,maskResults=false){
  return masked;
 }
 
+export function buildReviewerTask(task,answer){
+ return "Original user task (arithmetic redacted; Worker validates it):\n"+String(task||"")+"\n\nAnswer to review (verified arithmetic redacted):\n"+String(answer||"")+"\n\nArithmetic verification is enforced deterministically by the Worker. The arithmetic expression and its verified result have been redacted from this review. Do not assess, infer, reject, or contradict arithmetic. Focus only on the remaining explicit requirements.";
+}
+
 export function maskArithmeticClaimsForReviewer(text){
  return String(text||"").split(/(?<=[.!؟])|\n/).map(sentence=>{
   if(/\d+\s*(?:[×xX*÷/=+\-])\s*\d+/.test(sentence))return "[شرح حسابي يتحقق منه النظام آلياً]";
@@ -354,7 +358,8 @@ export default{async fetch(request,env,ctx){
    activeAgent={name:"Reviewer",startedAt:reviewerStartedAt};
    const reviewerTask=maskArithmeticForReviewer(prompt,prompt);
    const reviewerAnswer=maskArithmeticClaimsForReviewer(maskArithmeticForReviewer(specialist,prompt,true));
-   reviewer=await runAgent("Reviewer",REVIEWER_INSTRUCTION,"Original user task (arithmetic redacted; Worker validates it):\\n"+reviewerTask+"\\n\\nAnswer to review (verified arithmetic redacted):\\n"+reviewerAnswer+"\\n\\nArithmetic verification is enforced deterministically by the Worker. The arithmetic expression and its verified result have been redacted from this review. Do not assess, infer, reject, or contradict arithmetic. Focus only on the remaining explicit requirements.",2,reviewerTask);
+   const reviewerInput=buildReviewerTask(reviewerTask,reviewerAnswer);
+   reviewer=await runAgent("Reviewer",REVIEWER_INSTRUCTION,"",2,reviewerInput);
    if(isArithmeticOnlyRejection(reviewer)){
     reviewer="ACCEPTED";
     reviewAccepted=true;
