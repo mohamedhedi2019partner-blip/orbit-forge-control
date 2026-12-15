@@ -12,7 +12,7 @@ async function loadWorkerUtilities() {
     .replace(/^export /gm, "");
   const load = new Function(
     helpers +
-      "\nreturn { extractText, cleanText, parseUsageCounter, isReviewApproved, findArithmeticErrors, getArithmeticFailure, getCorruptionReason, validateAgentOutput, buildAgentRunOptions, getAgentOutputTokenLimit, MAX_OUTPUT_TOKENS, RETRY_OUTPUT_TOKENS };",
+      "\nreturn { extractText, cleanText, parseUsageCounter, isReviewApproved, isArithmeticOnlyRejection, findArithmeticErrors, getArithmeticFailure, getCorruptionReason, validateAgentOutput, buildAgentRunOptions, getAgentOutputTokenLimit, getRequestedSentenceCount, countSentences, getSentenceCountFailure, maskSentenceCountRequirementForReviewer, buildReviewerTask, MAX_OUTPUT_TOKENS, RETRY_OUTPUT_TOKENS };",
   );
   return load();
 }
@@ -118,6 +118,29 @@ describe("deployed Worker pure helpers", () => {
     expect(getCorruptionReason(repeated)).toBe("repeated_content");
     expect(validateAgentOutput({ response: "A complete and useful answer." }).valid).toBe(true);
     expect(validateAgentOutput({ response: "" }).valid).toBe(false);
+  });
+
+  it("parses and enforces exact requested sentence counts", async () => {
+    const { getRequestedSentenceCount, countSentences, getSentenceCountFailure } = await loadWorkerUtilities();
+    expect(getRequestedSentenceCount("Explain in exactly 2 sentences")).toBe(2);
+    expect(getRequestedSentenceCount("فسّرها في جملتين")).toBe(2);
+    expect(countSentences("الأولى صحيحة. الثانية صحيحة!")).toBe(2);
+    expect(getSentenceCountFailure("الأولى صحيحة. الثانية صحيحة!", "أجب في جملتين")).toBeNull();
+    expect(getSentenceCountFailure("الأولى صحيحة. الثانية صحيحة. الثالثة.", "أجب في جملتين")).toMatchObject({ required: 2, actual: 3 });
+  });
+
+  it("redacts sentence-count constraints before reviewer evaluation", async () => {
+    const { maskSentenceCountRequirementForReviewer, buildReviewerTask } = await loadWorkerUtilities();
+    const masked = maskSentenceCountRequirementForReviewer("Answer in exactly 2 sentences and explain the result");
+    expect(masked).toContain("[sentence count checked automatically]");
+    const reviewTask = buildReviewerTask(masked, "A correct answer.");
+    expect(reviewTask).toContain("Do not assess, infer, reject, or contradict either requirement.");
+  });
+
+  it("recognizes arithmetic-only reviewer rejection after deterministic validation", async () => {
+    const { isArithmeticOnlyRejection } = await loadWorkerUtilities();
+    expect(isArithmeticOnlyRejection("REJECTED: arithmetic result is incorrect")).toBe(true);
+    expect(isArithmeticOnlyRejection("REJECTED: the answer must contain exactly 2 sentences")).toBe(false);
   });
 
   it("keeps the default model call within the configured output limit", async () => {
