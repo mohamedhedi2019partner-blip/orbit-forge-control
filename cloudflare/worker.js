@@ -151,7 +151,7 @@ export function isReviewApproved(s){
 export function isArithmeticOnlyRejection(s){
  const verdict=String(s||"").trim();
  if(!/^(?:REJECTED|مرفوض)[:：]/i.test(verdict))return false;
- const body=verdict.replace(/^(?:REJECTED|مرفوض)[:：]\\s*/i,"");
+ const body=verdict.replace(/^(?:REJECTED|مرفوض)[:：]\s*/i,"");
  const arithmetic=/(arithmetic|calculation|math|multiplication|equation|الحساب|حسابية|العملية الحسابية|النتيجة الحسابية)/i.test(body);
  const other=/(dialect|tunisian|derja|language|missing|omit|incomplete|format|tone|requirement|requested item|not in two sentences|لهجة|لغة|ناقص|مفقود|جملتين)/i.test(body);
  return arithmetic&&!other;
