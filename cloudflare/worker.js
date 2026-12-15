@@ -65,7 +65,7 @@ export function getWorkflowFailure(error,stage,aiDiagnostic){
  const detail=safeDiagnosticValue(error?.message||error||"unknown",240);
  return {failureStage:stage,detail,...(aiDiagnostic?{aiDiagnostic}:{})};
 }
-export const SPECIALIST_INSTRUCTION = "Complete the user's task directly and satisfy every explicit deliverable. If the user requests a specific language, dialect, or tone, use that exact variety throughout the requested deliverable. When Tunisian Arabic is requested, write natural everyday Tunisian dialect (Derja), not Modern Standard Arabic or formal pan-Arabic. Prefer genuinely Tunisian wording and sentence structure; for example, use natural forms such as \"نأكدولك طلبك\" and \"المجموع الكل\" where appropriate. Do not merely add a Tunisian greeting to an otherwise formal Arabic message. Keep calculations and factual details precise. Do not describe your plan or role.";
+export const SPECIALIST_INSTRUCTION = "Complete the user's task directly and satisfy every explicit deliverable. If the user requests a specific language, dialect, or tone, use that exact variety throughout the requested deliverable. When Tunisian Arabic is requested, write natural everyday Tunisian dialect (Derja), not Modern Standard Arabic or formal pan-Arabic. Prefer genuinely Tunisian wording and sentence structure; for example, use natural forms such as \"نأكدولك طلبك\" and \"المجموع الكل\" where appropriate. Do not merely add a Tunisian greeting to an otherwise formal Arabic message. Keep calculations and factual details precise. Preserve every explicit format constraint, including an exact requested number of sentences. Do not describe your plan or role.";
 export const REVIEWER_INSTRUCTION = "Evaluate every explicit deliverable in the original task against the Specialist answer. Do not independently override arithmetic: the Worker validates requested arithmetic deterministically. Check that each requested item is present, factually correct apart from arithmetic already validated by the Worker, and uses the requested language or tone. When the user explicitly requests Tunisian Arabic (Derja), perform a separate dialect-compliance check on the actual customer-facing message, not just its greeting: assess the sentence structure, vocabulary, and register throughout. Reject a message that is mainly Modern Standard Arabic or formal pan-Arabic even if it contains one Tunisian word or greeting. Treat formal constructions such as \"نرجو تأكيد الدفع\", \"يرجى التأكيد\", and \"نرجو منكم\" as evidence of formal register when used as the message's ordinary wording; do not reject solely for one word if the full message is clearly natural Derja. If the message is not natural Tunisian Derja, return REJECTED: followed by the exact phrase that is too formal and a brief explanation. Prefer natural everyday Tunisian phrasing, for example \"عسلامة، نأكدولك طلبك... والمجموع الكل 56 دينار. كان كل شي صحيح، أكّدلي باش نثبتولك الطلب. يعطيك الصحة!\". ACCEPT only when all explicit requirements are materially satisfied. Do not reject for stylistic preference, for details the user did not provide, or merely because the answer explains its calculation. REJECT only when you can identify a concrete factual error or a clearly missing explicit requirement. Return exactly ACCEPTED if all checks pass; otherwise return REJECTED: followed by the specific unmet requirement and brief evidence. Do not invent requirements or missing facts.";
 function evaluateArithmeticExpression(source){
  let input=String(source||"").replace(/\$\$?/g,"").replace(/\\+\(/g,"").replace(/\\+\)/g,"").replace(/\\+times\b/gi,"×").replace(/\\+div\b/gi,"÷").replace(/\\+cdot\b/gi,"×").replace(/\btimes\b/gi,"×").replace(/imes/gi,"×").replace(/[²³]/g,ch=>ch==="²"?"^2":"^3").replace(/\s+/g,"");
@@ -125,6 +125,27 @@ export function maskArithmeticClaimsForReviewer(text){
   if(/\d+\s*(?:[×xX*÷/=+\-])\s*\d+/.test(sentence))return "[شرح حسابي يتحقق منه النظام آلياً]";
   return sentence;
  }).join("");
+}
+
+export function getRequestedSentenceCount(taskPrompt){
+ const prompt=String(taskPrompt||"").toLowerCase();
+ const numeric=prompt.match(/(?:exactly\\s+|in\\s+)?(\\d+)\\s+sentences?\\b/);
+ if(numeric)return Number(numeric[1]);
+ const words=[["جملة واحدة",1],["جملتين",2],["ثلاث جمل",3],["ثلاثة جمل",3],["أربع جمل",4],["أربعة جمل",4],["خمسة جمل",5]];
+ for(const [phrase,count] of words)if(prompt.includes(phrase))return count;
+ return null;
+}
+export function countSentences(answer){
+ const text=String(answer||"").trim();
+ if(!text)return 0;
+ const endings=text.match(/[.!؟]+(?=\\s|$)/g);
+ return endings?endings.length:1;
+}
+export function getSentenceCountFailure(answer,taskPrompt=""){
+ const required=getRequestedSentenceCount(taskPrompt);
+ if(required===null)return null;
+ const actual=countSentences(answer);
+ return actual===required?null:{required,actual,message:"The answer must contain exactly "+required+" sentences, but it contains "+actual+"."};
 }
 
 export function findArithmeticErrors(answer){
@@ -351,6 +372,14 @@ export default{async fetch(request,env,ctx){
     failureStage="Specialist";
     activeAgent={name:"Specialist",startedAt:new Date().toISOString(),result:specialist};
     specialist=await runAgent("Specialist",SPECIALIST_INSTRUCTION,planner+"\\n\\nSELF-REPAIR: The Worker detected this exact arithmetic error: "+arithmeticFailure.message+". Recalculate independently, correct every affected number, and return the complete answer.",3,prompt+"\\n\\nCorrection required: "+arithmeticFailure.message+". Recalculate and correct the answer before responding.");
+    continue;
+   }
+   const sentenceFailure=getSentenceCountFailure(specialist,prompt);
+   if(sentenceFailure){
+    if(correctionAttempt===2)throw new Error("Specialist could not satisfy the requested sentence count after two self-repair attempts: "+sentenceFailure.message);
+    failureStage="Specialist";
+    activeAgent={name:"Specialist",startedAt:new Date().toISOString(),result:specialist};
+    specialist=await runAgent("Specialist",SPECIALIST_INSTRUCTION,planner+"\\n\\nSELF-REPAIR: "+sentenceFailure.message+" Rewrite the complete answer in exactly "+sentenceFailure.required+" sentences.",3,prompt+"\\n\\nFORMAT CORRECTION REQUIRED: Your complete answer must contain exactly "+sentenceFailure.required+" sentences. Your previous answer contained "+sentenceFailure.actual+". Return the complete answer in exactly "+sentenceFailure.required+" sentences, with no extra introductory or closing sentence.");
     continue;
    }
    failureStage="Reviewer";
