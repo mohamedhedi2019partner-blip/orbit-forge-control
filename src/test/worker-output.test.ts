@@ -1,8 +1,27 @@
 import { describe, expect, it } from "vitest";
 // @ts-ignore Cloudflare Worker module is plain JavaScript.
-import { cleanText, extractText, getAiErrorDiagnostic, getWorkflowFailure, getArithmeticFailure, isReviewApproved, isArithmeticOnlyRejection, looksCorrupt, parseUsageCounter, UsageCounter, validateAgentOutput, buildAgentRunOptions, inspectResponseShape, REVIEWER_INSTRUCTION, SPECIALIST_INSTRUCTION, maskArithmeticForReviewer, maskArithmeticClaimsForReviewer, buildReviewerTask } from "../../cloudflare/worker.js";
+import { cleanText, extractText, getAiErrorDiagnostic, getWorkflowFailure, getArithmeticFailure, isReviewApproved, isArithmeticOnlyRejection, looksCorrupt, parseUsageCounter, UsageCounter, validateAgentOutput, buildAgentRunOptions, inspectResponseShape, REVIEWER_INSTRUCTION, SPECIALIST_INSTRUCTION, maskArithmeticForReviewer, maskArithmeticClaimsForReviewer, buildReviewerTask, getRequestedSentenceCount, countSentences, getSentenceCountFailure } from "../../cloudflare/worker.js";
 
 describe("Cloudflare Worker output validation", () => {
+  it("detects explicit sentence-count requirements in Arabic and English", () => {
+    expect(getRequestedSentenceCount("فسّر النتيجة في جملتين")).toBe(2);
+    expect(getRequestedSentenceCount("Explain in exactly 3 sentences")).toBe(3);
+    expect(getRequestedSentenceCount("Explain the result clearly")).toBe(null);
+  });
+
+  it("counts sentences and flags an answer that exceeds the requested count", () => {
+    const prompt = "احسب 17 × 23 وفسّر النتيجة بالتونسي في جملتين";
+    expect(countSentences("17 × 23 تساوي 391. هاذي هي النتيجة. يعطيك الصحة.")).toBe(3);
+    expect(getSentenceCountFailure("17 × 23 تساوي 391. هاذي هي النتيجة.", prompt)).toMatchObject({
+      required: 2,
+      actual: 2,
+    });
+    expect(getSentenceCountFailure("17 × 23 تساوي 391. هاذي هي النتيجة. يعطيك الصحة.", prompt)).toMatchObject({
+      required: 2,
+      actual: 3,
+    });
+  });
+
   it("redacts requested arithmetic before the Reviewer sees it", () => {
     const task = maskArithmeticForReviewer("احسب 17 × 23", "احسب 17 × 23");
     const answer = maskArithmeticForReviewer("17 × 23 يساوي 391", "احسب 17 × 23", true);
