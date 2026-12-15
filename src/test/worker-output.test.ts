@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-// @ts-ignore Cloudflare Worker module is plain JavaScript.
+// @ts-expect-error Cloudflare Worker module is provided by the runtime, not TypeScript.
 import { cleanText, extractText, getAiErrorDiagnostic, getWorkflowFailure, getArithmeticFailure, isReviewApproved, isArithmeticOnlyRejection, looksCorrupt, parseUsageCounter, UsageCounter, validateAgentOutput, buildAgentRunOptions, inspectResponseShape, REVIEWER_INSTRUCTION, SPECIALIST_INSTRUCTION, maskArithmeticForReviewer, maskArithmeticClaimsForReviewer, buildReviewerTask, getRequestedSentenceCount, countSentences, getSentenceCountFailure } from "../../cloudflare/worker.js";
 
 describe("Cloudflare Worker output validation", () => {
@@ -245,7 +245,7 @@ describe("Cloudflare Durable Object usage reservations", () => {
     let tail = Promise.resolve();
     const state = {
       storage: {
-        transaction: async (callback: (tx: any) => Promise<unknown>) => {
+        transaction: async <T>(callback: (tx: { get: (key: string) => Promise<unknown>; put: (key: string, value: unknown) => Promise<void>; delete: (key: string) => Promise<boolean> }) => Promise<T>): Promise<T> => {
           const previous = tail;
           let release!: () => void;
           tail = new Promise<void>((resolve) => { release = resolve; });
@@ -262,7 +262,7 @@ describe("Cloudflare Durable Object usage reservations", () => {
         },
       },
     };
-    return new UsageCounter(state as any);
+    return new UsageCounter(state, {});
   }
 
   async function send(counter: UsageCounter, body: Record<string, unknown>) {
@@ -271,7 +271,7 @@ describe("Cloudflare Durable Object usage reservations", () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }));
-    return await response.json() as Record<string, any>;
+    return await response.json() as Record<string, unknown>;
   }
 
   it("enforces global and per-user limits under concurrent reservations", async () => {
