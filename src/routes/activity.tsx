@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { EmptyState, Notice, PageHeader } from "@/components/hub/PageHeader";
+import { EmptyState, PageHeader } from "@/components/hub/PageHeader";
 import { integrationName, type ActivityEvent } from "@/lib/hub-data";
 import { supabase } from "@/integrations/supabase/client";
 import { getOutputValidationSummary } from "@/lib/activity-diagnostics";
@@ -23,7 +23,7 @@ export const Route = createFileRoute("/activity")({
       { title: "سجل النشاط — AI Hub" },
       { name: "description", content: "سجل الأحداث الحقيقية المسجلة من التطبيق." },
       { property: "og:title", content: "سجل النشاط — AI Hub" },
-      { property: "og:description", content: "سجل الأحداث مع فصل البيانات التجريبية عن الحقيقية." },
+      { property: "og:description", content: "سجل الأحداث الحقيقية المسجلة من التطبيق." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
