@@ -12,10 +12,7 @@ describe("Cloudflare Worker output validation", () => {
   it("counts sentences and flags an answer that exceeds the requested count", () => {
     const prompt = "احسب 17 × 23 وفسّر النتيجة بالتونسي في جملتين";
     expect(countSentences("17 × 23 تساوي 391. هاذي هي النتيجة. يعطيك الصحة.")).toBe(3);
-    expect(getSentenceCountFailure("17 × 23 تساوي 391. هاذي هي النتيجة.", prompt)).toMatchObject({
-      required: 2,
-      actual: 2,
-    });
+    expect(getSentenceCountFailure("17 × 23 تساوي 391. هاذي هي النتيجة.", prompt)).toBe(null);
     expect(getSentenceCountFailure("17 × 23 تساوي 391. هاذي هي النتيجة. يعطيك الصحة.", prompt)).toMatchObject({
       required: 2,
       actual: 3,
