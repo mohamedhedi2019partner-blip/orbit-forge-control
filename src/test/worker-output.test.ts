@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanText, extractText, getAiErrorDiagnostic, getWorkflowFailure, getArithmeticFailure, isReviewApproved, isArithmeticOnlyRejection, looksCorrupt, parseUsageCounter, UsageCounter, validateAgentOutput, buildAgentRunOptions, inspectResponseShape, REVIEWER_INSTRUCTION, SPECIALIST_INSTRUCTION, maskArithmeticForReviewer, maskArithmeticClaimsForReviewer, buildReviewerTask, getRequestedSentenceCount, countSentences, getSentenceCountFailure, getAgentOutputTokenLimit } from "../../cloudflare/worker.js";
+import { cleanText, extractText, getAiErrorDiagnostic, getWorkflowFailure, getArithmeticFailure, isReviewApproved, isArithmeticOnlyRejection, looksCorrupt, parseUsageCounter, UsageCounter, validateAgentOutput, buildAgentRunOptions, inspectResponseShape, REVIEWER_INSTRUCTION, SPECIALIST_INSTRUCTION, maskArithmeticForReviewer, maskArithmeticClaimsForReviewer, buildReviewerTask, getRequestedSentenceCount, countSentences, getSentenceCountFailure, getAgentOutputTokenLimit, isSentenceCountOnlyRejection } from "../../cloudflare/worker.js";
 
 describe("Cloudflare Worker output validation", () => {
   it("raises only a truncated Reviewer retry to the expanded token budget", () => {
@@ -8,6 +8,15 @@ describe("Cloudflare Worker output validation", () => {
     expect(getAgentOutputTokenLimit(1, { reason: "truncated_output" })).toBe(4096);
   });
 
+
+  it("recognizes false sentence-count-only Reviewer rejections after deterministic validation", () => {
+    const verdict = "REJECTED: The explanation must be in exactly two sentences, but the provided answer contains three sentences.";
+    const answer = "17 في 23 يطلعولنا 391. نحسبوها هكّا: 17 في 20 يطلعولنا 340، و17 في 3 يطلعولنا 51، وكي نزيدوهم لبعضهم نلقاو 391.";
+    const prompt = "احسب 17 × 23 وفسّر النتيجة بالتونسي في جملتين";
+    expect(isSentenceCountOnlyRejection(verdict)).toBe(true);
+    expect(getSentenceCountFailure(answer, prompt)).toBe(null);
+    expect(isSentenceCountOnlyRejection("REJECTED: The answer is not in Tunisian Derja and contains three sentences.")).toBe(false);
+  });
 
   it("detects explicit sentence-count requirements in Arabic and English", () => {
     expect(getRequestedSentenceCount("فسّر النتيجة في جملتين")).toBe(2);
