@@ -6,8 +6,6 @@ import { persistCompletedAgentTasks, persistFailedAgentTasks } from "../_shared/
 
 const WORKER_URL = "https://orbit-forge-ai.mohamedhedi2019partner.workers.dev/run";
 
-type AdminClient = ReturnType<typeof createClient<any>>;
-
 function safeAiDiagnostic(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const source = value as Record<string, unknown>;
@@ -265,16 +263,12 @@ Deno.serve(async (req: Request) => {
       })
     : false;
 
-  // Phone automation is intentionally disabled during normal AI task execution.
-  const macrodroidTriggered = false;
-
   return reply(200, {
     run: completedRun,
     execution_started: true,
     execution_completed: true,
     activity_log_saved: !logError,
     task_ledger_saved: taskLedgerSaved,
-    macrodroid_triggered: macrodroidTriggered,
     result: workerResult,
   }, origin);
 });
