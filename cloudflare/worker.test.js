@@ -164,6 +164,15 @@ describe("deployed Worker pure helpers", () => {
     expect(isArithmeticOnlyRejection("REJECTED: the answer must contain exactly 2 sentences")).toBe(false);
   });
 
+  it("does not enforce Tunisian Derja unless the user explicitly requests it", async () => {
+    const { isUnrequestedDialectOnlyRejection } = await loadWorkerUtilities();
+    const verdict = "REJECTED: The explanation is in formal Modern Standard Arabic and lacks natural Tunisian Derja grammar and vocabulary.";
+    expect(isUnrequestedDialectOnlyRejection(verdict, "احسب 17 × 23، وفسّر النتيجة باختصار")).toBe(true);
+    expect(isUnrequestedDialectOnlyRejection(verdict, "احسب 17 × 23 وفسّر بالتونسي")).toBe(false);
+    expect(isUnrequestedDialectOnlyRejection("REJECTED: The answer lacks Tunisian Derja and omits a requested item.", "احسب 17 × 23")).toBe(false);
+    expect(isUnrequestedDialectOnlyRejection("REJECTED: The answer is factually wrong and not in Tunisian Derja.", "احسب 17 × 23")).toBe(false);
+  });
+
   it("keeps the default model call within the configured output limit", async () => {
     const { buildAgentRunOptions } = await loadWorkerUtilities();
     const options = buildAgentRunOptions([{ role: "user", content: "test" }]);
