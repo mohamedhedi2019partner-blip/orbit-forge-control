@@ -5,26 +5,33 @@ Orbit Forge Control is a web dashboard for coordinating a four-stage AI workflow
 ## Current architecture
 
 - **Frontend:** TanStack Start, React, TypeScript, and Tailwind CSS.
-- **AI workflow:** Cloudflare Worker `orbit-forge-ai`, using Cloudflare Workers AI with the `@cf/zai-org/glm-4.7-flash` model.
-- **Workflow roles:** Planner, Specialist, Reviewer, and Coordinator. These are four sequential roles using the same configured model, not four independent model providers.
+- **AI workflow:** Four sequential roles — Planner, Specialist, Reviewer, and Coordinator — use one Cloudflare Workers AI model per environment. They are not four independent AI providers.
+- **Production AI Worker:** `orbit-forge-ai`, currently using `@cf/zai-org/glm-4.7-flash`.
+- **Staging AI Worker:** `orbit-forge-ai-staging-20261212`, currently using `@cf/google/gemma-4-26b-a4b-it`.
 - **Authentication and persistence:** Supabase Auth and Postgres. Workflow history, agent tasks, agent task events, and activity logs are stored in Supabase.
-- **Hosting:** Frontend deployment is managed through Vercel; the AI Worker is hosted on Cloudflare.
+- **Hosting:** Frontend deployments are managed through Vercel; AI Workers are hosted on Cloudflare.
+- **Providers not active:** Claude, Manus, and Gemini are not called by the application. No paid-provider task is enabled.
 
-## Verified status (2026-12-12)
+## Staging status (2026-12-15)
 
-- A real end-to-end workflow test completed for all four roles. The test task was a circle-area calculation; the Reviewer returned `ACCEPTED`.
-- Daily usage protection applies a project-wide cap of 20 tasks and a per-account cap of 10; the app displays these counters separately.
-- The persisted ledger was inspected in Supabase and contained agent task and lifecycle event records.
-- GitHub Actions checks passed for the merged Activity ledger display change. Cloudflare Worker helper tests are included in the Vitest run so arithmetic validation is checked in CI.
-- The Activity page was updated to load workflow runs, agent tasks, and their lifecycle events for the signed-in user.
-- The Cloudflare Worker health endpoint reports the Workers AI engine and `paidProvidersEnabled: false`. No Manus or Claude API integration is currently active in the app.
-- The latest Vercel production deployment for the merged application changes is READY. The Activity page's updated display still needs a direct visual check on the live frontend.
+The current working branch is `staging/worker46-preview-20261212`.
+
+- Preview URL: https://orbit-forge-control-git-stag-a4a106-mohamedhedi2019partner-7493.vercel.app/run
+- The latest Vercel Preview deployment is READY and points to the current Staging branch commit.
+- The Staging Supabase dispatch function is tracked in `supabase/functions/orbit-forge-dispatch-staging/index.ts` and is deployed as version 4. It routes only to the Staging Worker.
+- The Staging Cloudflare Worker is deployed as version 19 with 100% of Staging traffic. Its existing AI, Supabase URL, publishable-key bindings, and SQLite Durable Object export were preserved.
+- GitHub Actions now runs on Staging branches. The latest CI run passed the app tests, frontend build, Supabase helper/ledger tests, and type checks for both dispatch functions.
+- Regression coverage includes arithmetic masking, exact sentence-count validation, Coordinator final-answer repair, provider configuration, and task-state transitions.
+- The latest Staging build has **not yet passed a fresh end-to-end task from the signed-in application UI**. The app therefore reports Cloudflare AI as configured, not verified, until that final check succeeds.
+
+Production Vercel, the production Supabase dispatch function, and the production Cloudflare Worker have not been changed by the Staging work.
 
 ## Integration status
 
 The Integrations page distinguishes between:
-- **Verified:** exercised from within the app.
-- **Configured:** credentials/backend connection are present, but not every feature has been independently tested.
+
+- **Verified:** exercised successfully from within the current application release.
+- **Configured:** the connection or backend is present, but the current release still needs an end-to-end check.
 - **Not verified:** no working in-app integration has been established.
 
 A connected ChatGPT connector, a GitHub repository connection, or a hosting deployment does not by itself mean that the corresponding provider has an API integration inside this application.
@@ -32,36 +39,38 @@ A connected ChatGPT connector, a GitHub repository connection, or a hosting depl
 ## Data and security
 
 - Supabase is connected to the application for authentication and persisted workflow data.
-- The browser uses a Supabase publishable key; privileged service-role credentials must remain server-side and must never be exposed in frontend code.
-- Supabase row-level security (RLS) is enabled on the application ledger tables; user-owned rows are restricted by `auth.uid()`. The current Supabase security advisor reports that leaked-password protection is disabled. This account-level Auth setting remains a recommended manual security improvement and has not been changed.
-- The Worker requires a valid Supabase bearer session before accepting workflow execution requests.
-- Daily usage protection is implemented through a Cloudflare Durable Object counter.
-- Do not run live AI workflows, paid-provider calls, or deployment operations without explicit approval.
+- The browser uses a Supabase publishable key. Privileged service-role credentials must remain server-side and must never be exposed in frontend code.
+- Row-level security (RLS) is enabled on the application tables. User-owned records are restricted by `auth.uid()`; agent task and lifecycle-event tables are read-only to authenticated users and written through the server-side ledger function.
+- The current Supabase security advisor reports that leaked-password protection is disabled. This account-level Auth setting remains unchanged and requires a separate owner decision.
+- The dispatch function validates the Supabase bearer session before accepting workflow execution requests.
+- Daily usage protection is implemented through a Cloudflare Durable Object counter: 20 tasks per project per day and 10 tasks per logged-in account per day.
+- Do not run paid-provider calls or deploy to production without explicit approval.
 
 ## Development
 
-Requirements: Node.js and npm.
+Requirements: Bun (the CI workflow uses Bun).
 
 ```sh
 git clone https://github.com/mohamedhedi2019partner-blip/orbit-forge-control.git
 cd orbit-forge-control
-npm ci
-npm run test
-npm run build
-npm run dev
+bun install --frozen-lockfile
+bun run test
+bun run build
+bun run dev
 ```
 
 ## Project routes
 
 - `/` — overview
 - `/integrations` — integration connection status and setup notes
-- `/workflows` — workflow overview
-- `/run` — sign in and execute the four-stage AI workflow
+- `/workflows` — planned workflow overview
+- `/run` — Google sign-in and execution of the four-stage AI workflow
 - `/activity` — persisted workflow and agent activity history
 - `/setup` — Google OAuth setup guidance
 
 ## Operational notes
 
-- A successful GitHub merge does not mean a successful Vercel deployment.
-- The Activity ledger display change is merged and the latest production deployment is READY; direct visual verification of the live Activity page remains pending.
-- Claude and Manus are not connected as active providers in the app. Cloudflare Workers AI currently powers the four workflow roles.
+- A successful GitHub commit does not by itself mean that a Vercel deployment is ready; check the deployment state.
+- The workflow diagram from Plan to Monitor is a proposed future integration path. Most listed providers are not connected inside Orbit Forge.
+- Google OAuth is not considered verified merely because the Supabase URL and publishable key exist; a real sign-in and return-to-app test is still required.
+- The Staging release must pass a real signed-in task and history/ledger check before any production release is considered.
