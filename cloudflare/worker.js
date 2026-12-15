@@ -192,6 +192,16 @@ export function isSentenceCountOnlyRejection(s){
  const other=/(dialect|tunisian|derja|language|missing|omit|incomplete|format|tone|arithmetic|calculation|math|incorrect|wrong|requirement|requested item|لهجة|لغة|ناقص|مفقود|حساب|خطأ)/i.test(body);
  return sentenceCount&&!other;
 }
+export function isUnrequestedDialectOnlyRejection(verdict, task){
+ const value=String(verdict||"").trim();
+ if(!/^(?:REJECTED|مرفوض)[:：]/i.test(value))return false;
+ const body=value.replace(/^(?:REJECTED|مرفوض)[:：]\s*/i,"");
+ const dialectMention=/(?:tunisian|derja|dialect|اللهجة|لهجة|تونسي|تونسية)/i.test(body);
+ const negativeDialect=/(?:\b(?:not|isn't|isnt|incorrect|wrong|lacks?|missing|inappropriate|unnatural|poor|bad|formal|fails?|failed)\b.{0,90}\b(?:tunisian|derja|dialect|arabic|لهجة|اللهجة|تونسي|تونسية|عربي|العربية)\b|\b(?:tunisian|derja|dialect|arabic|لهجة|اللهجة|تونسي|تونسية|عربي|العربية)\b.{0,90}\b(?:not|isn't|isnt|incorrect|wrong|lacks?|missing|inappropriate|unnatural|poor|bad|formal|fails?|failed)\b)/i.test(body);
+ const otherIssue=/(?:missing|omit|incomplete|format|tone|requirement|requested item|arithmetic|calculation|math|incorrect fact|wrong fact|ناقص|مفقود|حساب|خطأ|غير صحيح)/i.test(body);
+ const explicitlyRequestedDialect=/(?:tunisian|derja|dialect|اللهجة التونسية|لهجة تونسية|بالتونسي|بالدارجة|تونسي|تونسية)/i.test(String(task||""));
+ return dialectMention&&negativeDialect&&!otherIssue&&!explicitlyRequestedDialect;
+}
 export function isArithmeticOnlyRejection(s){
  const verdict=String(s||"").trim();
  if(!/^(?:REJECTED|مرفوض)[:：]/i.test(verdict))return false;
@@ -410,7 +420,7 @@ export default{async fetch(request,env,ctx){
    const reviewerAnswer=maskArithmeticClaimsForReviewer(maskArithmeticForReviewer(specialist,prompt,true));
    const reviewerInput=buildReviewerTask(reviewerTask,reviewerAnswer);
    reviewer=await runAgent("Reviewer",REVIEWER_INSTRUCTION,"",2,reviewerInput);
-   if((isArithmeticOnlyRejection(reviewer)&&!getArithmeticFailure(specialist,prompt))||(isSentenceCountOnlyRejection(reviewer)&&!getSentenceCountFailure(specialist,prompt))){
+   if((isArithmeticOnlyRejection(reviewer)&&!getArithmeticFailure(specialist,prompt))||(isSentenceCountOnlyRejection(reviewer)&&!getSentenceCountFailure(specialist,prompt))||isUnrequestedDialectOnlyRejection(reviewer,prompt)){
     reviewer="ACCEPTED";
     reviewAccepted=true;
     break;
