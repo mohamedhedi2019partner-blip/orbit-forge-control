@@ -110,7 +110,7 @@ export function maskArithmeticForReviewer(text,taskPrompt,maskResults=false){
   masked=masked.split(equation).join("[عملية حسابية يتحقق منها النظام آلياً]");
   if(maskResults&&expected!==null){
    const result=String(expected);
-   masked=masked.replace(new RegExp("(^|[^\\d.])"+result.replace(".","\\.")+"(?![\\d.])","g"),"$1[نتيجة حسابية متحقق منها]");
+   masked=masked.replace(new RegExp("(^|[^\d.])"+result.replace(".","\\.")+"(?![\d.])","g"),"$1[نتيجة حسابية متحقق منها]");
   }
  }
  return masked;
@@ -129,7 +129,7 @@ export function maskArithmeticClaimsForReviewer(text){
 
 export function getRequestedSentenceCount(taskPrompt){
  const prompt=String(taskPrompt||"").toLowerCase();
- const numeric=prompt.match(/(?:exactly\\s+|in\\s+)?(\\d+)\\s+sentences?\\b/);
+ const numeric=prompt.match(/(?:exactly\s+|in\s+)?(\d+)\s+sentences?\b/);
  if(numeric)return Number(numeric[1]);
  const words=[["جملة واحدة",1],["جملتين",2],["ثلاث جمل",3],["ثلاثة جمل",3],["أربع جمل",4],["أربعة جمل",4],["خمسة جمل",5]];
  for(const [phrase,count] of words)if(prompt.includes(phrase))return count;
@@ -138,7 +138,7 @@ export function getRequestedSentenceCount(taskPrompt){
 export function countSentences(answer){
  const text=String(answer||"").trim();
  if(!text)return 0;
- const endings=text.match(/[.!؟]+(?=\\s|$)/g);
+ const endings=text.match(/[.!؟]+(?=\s|$)/g);
  return endings?endings.length:1;
 }
 export function getSentenceCountFailure(answer,taskPrompt=""){
