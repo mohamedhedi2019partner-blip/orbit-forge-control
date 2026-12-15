@@ -269,6 +269,27 @@ export function validateAgentOutput(result,minChars=12){
  const responseKeys=result&&typeof result==="object"&&!Array.isArray(result)?Object.keys(result).slice(0,12):[];
  return {valid:!reason,reason:reason||"valid",extractedLength:extracted.length,cleanedLength:text.length,responseType,responseKeys,...responseShape};
 }
+export function getRequestedLanguage(taskPrompt){
+ const prompt=String(taskPrompt||"").toLowerCase();
+ if(/\\b(?:en français|en langue française|réponds? en français|rédige(?:r)?[^.\\n]{0,50}en français|écris?[^.\\n]{0,50}en français|en francais)\\b/u.test(prompt))return "French";
+ if(/\\b(?:in english|write in english|answer in english|respond in english)\\b/i.test(prompt))return "English";
+ if(/(?:بالعربية|بالعربي|اكتب بالعربية|أجب بالعربية)/u.test(prompt))return "Arabic";
+ return null;
+}
+export function getLanguageFailure(answer,taskPrompt=""){
+ const requested=getRequestedLanguage(taskPrompt);
+ if(!requested)return null;
+ const text=String(answer||"");
+ const arabic=(text.match(/[\\u0600-\\u06FF]/g)||[]).length;
+ const latin=(text.match(/[A-Za-zÀ-ÖØ-öø-ÿ]/g)||[]).length;
+ if((requested==="French"||requested==="English")&&arabic>=8&&arabic>latin*0.15){
+  return {requested,message:"The answer must be written in "+requested+", but it contains substantial Arabic-script text. Rewrite the complete answer in "+requested+" only."};
+ }
+ if(requested==="Arabic"&&latin>=12&&latin>arabic*0.15){
+  return {requested,message:"The answer must be written in Arabic, but it contains substantial Latin-script text. Rewrite the complete answer in Arabic."};
+ }
+ return null;
+}
 export class UsageCounter extends DurableObject {
  constructor(ctx,env){super(ctx,env);}
  async fetch(request){
@@ -413,6 +434,14 @@ export default{async fetch(request,env,ctx){
     specialist=await runAgent("Specialist",SPECIALIST_INSTRUCTION,planner+"\n\nSELF-REPAIR: "+sentenceFailure.message+" Rewrite the complete answer in exactly "+sentenceFailure.required+" sentences.",3,prompt+"\n\nFORMAT CORRECTION REQUIRED: Your complete answer must contain exactly "+sentenceFailure.required+" sentences. Your previous answer contained "+sentenceFailure.actual+". Return the complete answer in exactly "+sentenceFailure.required+" sentences, with no extra introductory or closing sentence.");
     continue;
    }
+   const languageFailure=getLanguageFailure(specialist,prompt);
+   if(languageFailure){
+    if(correctionAttempt===2)throw new Error("Specialist could not satisfy the requested language after two self-repair attempts: "+languageFailure.message);
+    failureStage="Specialist";
+    activeAgent={name:"Specialist",startedAt:new Date().toISOString(),result:specialist};
+    specialist=await runAgent("Specialist",SPECIALIST_INSTRUCTION,planner+"\\n\\nLANGUAGE SELF-REPAIR: "+languageFailure.message,3,prompt+"\\n\\nLANGUAGE CORRECTION REQUIRED: "+languageFailure.message+" The requested language has priority over the language used in earlier-stage context. Return only the complete answer in the requested language.");
+    continue;
+   }
    failureStage="Reviewer";
    reviewerStartedAt=new Date().toISOString();
    activeAgent={name:"Reviewer",startedAt:reviewerStartedAt};
@@ -445,6 +474,13 @@ export default{async fetch(request,env,ctx){
   activeAgent={name:"Coordinator",startedAt:coordinatorStartedAt};
   let final=await runAgent("Coordinator","Produce the complete final answer for the user, once only. Use the Specialist answer and apply only necessary Reviewer corrections. Do not include stage names, plans, criteria, or repeated content.", "Original user task:\n"+prompt+"\n\nSpecialist answer:\n"+specialist+"\nReviewer verdict:\n"+reviewer,3);
   activeAgent.result=final;
+  const coordinatorLanguageFailure=getLanguageFailure(final,prompt);
+  if(coordinatorLanguageFailure){
+   const reason="Final answer failed requested-language verification. "+coordinatorLanguageFailure.message;
+   failedAgent={...activeAgent,completedAt:new Date().toISOString(),result:reason};
+   activeAgent=null;
+   throw new Error("Coordinator final answer rejected: "+reason.slice(0,180));
+  }
   const coordinatorArithmeticFailure=getArithmeticFailure(final,prompt);
   if(coordinatorArithmeticFailure){
    const reason="REJECTED: Final answer failed arithmetic verification. "+coordinatorArithmeticFailure.message;
