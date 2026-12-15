@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { cleanText, extractText, getAiErrorDiagnostic, getWorkflowFailure, getArithmeticFailure, isReviewApproved, isArithmeticOnlyRejection, looksCorrupt, parseUsageCounter, UsageCounter, validateAgentOutput, buildAgentRunOptions, inspectResponseShape, REVIEWER_INSTRUCTION, SPECIALIST_INSTRUCTION, maskArithmeticForReviewer, maskArithmeticClaimsForReviewer, buildReviewerTask, getRequestedSentenceCount, countSentences, getSentenceCountFailure } from "../../cloudflare/worker.js";
+import { cleanText, extractText, getAiErrorDiagnostic, getWorkflowFailure, getArithmeticFailure, isReviewApproved, isArithmeticOnlyRejection, looksCorrupt, parseUsageCounter, UsageCounter, validateAgentOutput, buildAgentRunOptions, inspectResponseShape, REVIEWER_INSTRUCTION, SPECIALIST_INSTRUCTION, maskArithmeticForReviewer, maskArithmeticClaimsForReviewer, buildReviewerTask, getRequestedSentenceCount, countSentences, getSentenceCountFailure, getAgentOutputTokenLimit } from "../../cloudflare/worker.js";
 
 describe("Cloudflare Worker output validation", () => {
+  it("raises only a truncated Reviewer retry to the expanded token budget", () => {
+    expect(getAgentOutputTokenLimit(0, null)).toBe(1024);
+    expect(getAgentOutputTokenLimit(1, { reason: "empty_output" })).toBe(1024);
+    expect(getAgentOutputTokenLimit(1, { reason: "truncated_output" })).toBe(4096);
+  });
+
+
   it("detects explicit sentence-count requirements in Arabic and English", () => {
     expect(getRequestedSentenceCount("فسّر النتيجة في جملتين")).toBe(2);
     expect(getRequestedSentenceCount("Explain in exactly 3 sentences")).toBe(3);
