@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 // @ts-ignore Cloudflare Worker module is plain JavaScript.
-import { cleanText, extractText, getAiErrorDiagnostic, getWorkflowFailure, getArithmeticFailure, isReviewApproved, looksCorrupt, parseUsageCounter, UsageCounter, validateAgentOutput, buildAgentRunOptions, inspectResponseShape, REVIEWER_INSTRUCTION, SPECIALIST_INSTRUCTION, maskArithmeticForReviewer, maskArithmeticClaimsForReviewer } from "../../cloudflare/worker.js";
+import { cleanText, extractText, getAiErrorDiagnostic, getWorkflowFailure, getArithmeticFailure, isReviewApproved, isArithmeticOnlyRejection, looksCorrupt, parseUsageCounter, UsageCounter, validateAgentOutput, buildAgentRunOptions, inspectResponseShape, REVIEWER_INSTRUCTION, SPECIALIST_INSTRUCTION, maskArithmeticForReviewer, maskArithmeticClaimsForReviewer } from "../../cloudflare/worker.js";
 
 describe("Cloudflare Worker output validation", () => {
   it("redacts requested arithmetic before the Reviewer sees it", () => {
@@ -136,6 +136,12 @@ describe("Cloudflare Worker output validation", () => {
     expect(REVIEWER_INSTRUCTION).toContain("نرجو تأكيد الدفع");
     expect(REVIEWER_INSTRUCTION).toContain("exact phrase that is too formal");
     expect(REVIEWER_INSTRUCTION).toContain("natural everyday Tunisian phrasing");
+  });
+
+  it("does not let a false arithmetic-only rejection block Worker-verified math", () => {
+    expect(isArithmeticOnlyRejection("REJECTED: The arithmetic result is incorrect.")).toBe(true);
+    expect(isArithmeticOnlyRejection("REJECTED: The arithmetic result is incorrect and the answer is not in Tunisian Derja.")).toBe(false);
+    expect(isArithmeticOnlyRejection("REJECTED: The answer is incomplete.")).toBe(false);
   });
 
   it("accepts only an explicit reviewer approval", () => {
