@@ -65,7 +65,7 @@ Deno.serve(async (req: Request) => {
   // that ledger persistence was skipped rather than failing the user's task.
   const serviceRoleKey = Deno.env.get("Service_ROLE_KEY");
   const admin = serviceRoleKey
-    ? createClient<any>(supabaseUrl, serviceRoleKey, {
+    ? createClient(supabaseUrl, serviceRoleKey, {
         auth: { persistSession: false, autoRefreshToken: false },
       })
     : null;
