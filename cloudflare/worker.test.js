@@ -12,7 +12,7 @@ async function loadWorkerUtilities() {
     .replace(/^export /gm, "");
   const load = new Function(
     helpers +
-      "\nreturn { extractText, cleanText, parseUsageCounter, isReviewApproved, isArithmeticOnlyRejection, findArithmeticErrors, getArithmeticFailure, getCorruptionReason, validateAgentOutput, buildAgentRunOptions, getAgentOutputTokenLimit, getRequestedSentenceCount, countSentences, getSentenceCountFailure, maskArithmeticForReviewer, maskSentenceCountRequirementForReviewer, buildReviewerTask, MAX_OUTPUT_TOKENS, RETRY_OUTPUT_TOKENS };",
+      "\nreturn { extractText, cleanText, parseUsageCounter, isReviewApproved, isArithmeticOnlyRejection, isSentenceCountOnlyRejection, findArithmeticErrors, getArithmeticFailure, getCorruptionReason, validateAgentOutput, buildAgentRunOptions, getAgentOutputTokenLimit, getRequestedSentenceCount, countSentences, getSentenceCountFailure, maskArithmeticForReviewer, maskSentenceCountRequirementForReviewer, buildReviewerTask, MAX_OUTPUT_TOKENS, RETRY_OUTPUT_TOKENS };",
   );
   return load();
 }
@@ -141,6 +141,18 @@ describe("deployed Worker pure helpers", () => {
     expect(masked).toContain("[sentence count checked automatically]");
     const reviewTask = buildReviewerTask(masked, "A correct answer.");
     expect(reviewTask).toContain("Do not infer that an explanation is missing because its numbers are redacted.");
+  });
+
+  it("recognizes a sentence-count-only Reviewer rejection only when Worker validation passed", async () => {
+    const { isSentenceCountOnlyRejection, getSentenceCountFailure } = await loadWorkerUtilities();
+    const verdict = "REJECTED: The explanation must be in exactly two sentences, but the provided answer contains three sentences.";
+    const answer = "17 في 23 يطلعولنا 391. نحسبوها هكّا: 17 في 20 يطلعولنا 340، و17 في 3 يطلعولنا 51، وكي نزيدوهم لبعضهم نلقاو 391.";
+    const prompt = "احسب 17 × 23 وفسّر النتيجة بالتونسي في جملتين";
+    expect(isSentenceCountOnlyRejection(verdict)).toBe(true);
+    expect(getSentenceCountFailure(answer, prompt)).toBe(null);
+    expect(getSentenceCountFailure(answer + " يعطيك الصحة.", prompt)).not.toBe(null);
+    expect(isSentenceCountOnlyRejection("REJECTED: The answer is not in Tunisian Derja and contains three sentences.")).toBe(false);
+    expect(isSentenceCountOnlyRejection("REJECTED: The arithmetic is incorrect; the answer contains three sentences.")).toBe(false);
   });
 
   it("recognizes arithmetic-only reviewer rejection after deterministic validation", async () => {
