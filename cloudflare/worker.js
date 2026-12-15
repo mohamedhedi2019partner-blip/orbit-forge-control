@@ -418,7 +418,7 @@ export default{async fetch(request,env,ctx){
   failureStage="Coordinator";
   const coordinatorStartedAt=new Date().toISOString();
   activeAgent={name:"Coordinator",startedAt:coordinatorStartedAt};
-  const final=await runAgent("Coordinator","Produce the complete final answer for the user, once only. Use the Specialist answer and apply only necessary Reviewer corrections. Do not include stage names, plans, criteria, or repeated content.", "Original user task:\n"+prompt+"\n\nSpecialist answer:\n"+specialist+"\nReviewer verdict:\n"+reviewer,3);
+  let final=await runAgent("Coordinator","Produce the complete final answer for the user, once only. Use the Specialist answer and apply only necessary Reviewer corrections. Do not include stage names, plans, criteria, or repeated content.", "Original user task:\n"+prompt+"\n\nSpecialist answer:\n"+specialist+"\nReviewer verdict:\n"+reviewer,3);
   activeAgent.result=final;
   const coordinatorArithmeticFailure=getArithmeticFailure(final,prompt);
   if(coordinatorArithmeticFailure){
@@ -432,9 +432,12 @@ export default{async fetch(request,env,ctx){
    retryCount++;
    const required=coordinatorSentenceFailure.required;
    const correctedFinal=await runAgent("Coordinator","Rewrite the complete final answer in exactly "+required+" sentences. Preserve all correct facts and calculations. Return only the final answer.", "Original user task:\\n"+prompt+"\\n\\nPrevious final answer:\\n"+final+"\\n\\nRequired correction: "+coordinatorSentenceFailure.message,3,prompt+"\\n\\nFORMAT CORRECTION: Return the complete final answer in exactly "+required+" sentences. No extra introduction or closing sentence.");
+   const correctedArithmeticFailure=getArithmeticFailure(correctedFinal,prompt);
+   if(correctedArithmeticFailure)throw new Error("Coordinator sentence-count repair introduced an arithmetic error: "+correctedArithmeticFailure.message);
    const remainingSentenceFailure=getSentenceCountFailure(correctedFinal,prompt);
    if(remainingSentenceFailure)throw new Error("Coordinator could not satisfy the requested sentence count: "+remainingSentenceFailure.message);
    final=correctedFinal;
+   activeAgent.result=final;
   }
   const coordinatorCompletedAt=new Date().toISOString();
   completedAgents.push({name:"Coordinator",result:final,startedAt:coordinatorStartedAt,completedAt:coordinatorCompletedAt});
