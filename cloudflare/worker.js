@@ -197,8 +197,9 @@ export function isArithmeticOnlyRejection(s){
  if(!/^(?:REJECTED|مرفوض)[:：]/i.test(verdict))return false;
  const body=verdict.replace(/^(?:REJECTED|مرفوض)[:：]\s*/i,"");
  const arithmetic=/(arithmetic|calculation|math|multiplication|equation|الحساب|حسابية|العملية الحسابية|النتيجة الحسابية)/i.test(body);
- const other=/(dialect|tunisian|derja|language|missing|omit|incomplete|format|tone|requirement|requested item|not in two sentences|لهجة|لغة|ناقص|مفقود|جملتين)/i.test(body);
- return arithmetic&&!other;
+ const qualityIssue=/(?:\b(?:not|isn't|isnt|incorrect|wrong|fails?|failed|lacks?|missing|omits?|doesn't|does not|cannot|can't|inappropriate|unnatural|poor|bad)\b.{0,70}\b(?:dialect|tunisian|derja|language|tone|format|requirement|requested item)\b|\b(?:dialect|tunisian|derja|language|tone|format|requirement|requested item)\b.{0,70}\b(?:not|isn't|isnt|incorrect|wrong|fails?|failed|lacks?|missing|omits?|doesn't|does not|cannot|can't|inappropriate|unnatural|poor|bad)\b)/i.test(body)
+   || /(?:missing|omit|incomplete|not in two sentences|ناقص|مفقود|جملتين)/i.test(body);
+ return arithmetic&&!qualityIssue;
 }
 export function getCorruptionReason(s){
  if(!s||s.trim().length<3)return "empty_or_too_short";
