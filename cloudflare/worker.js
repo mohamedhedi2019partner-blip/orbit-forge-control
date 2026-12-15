@@ -110,7 +110,7 @@ export function maskArithmeticForReviewer(text,taskPrompt,maskResults=false){
   masked=masked.split(equation).join("[عملية حسابية يتحقق منها النظام آلياً]");
   if(maskResults&&expected!==null){
    const result=String(expected);
-   masked=masked.replace(new RegExp("(^|[^\d.])"+result.replace(".","\\.")+"(?![\d.])","g"),"$1[نتيجة حسابية متحقق منها]");
+   masked=masked.replace(new RegExp("(^|[^\\d.])"+result.replace(".","\\.")+"(?![\\d.])","g"),"$1[نتيجة حسابية متحقق منها]");
   }
  }
  return masked;
@@ -379,7 +379,7 @@ export default{async fetch(request,env,ctx){
     if(correctionAttempt===2)throw new Error("Specialist could not satisfy the requested sentence count after two self-repair attempts: "+sentenceFailure.message);
     failureStage="Specialist";
     activeAgent={name:"Specialist",startedAt:new Date().toISOString(),result:specialist};
-    specialist=await runAgent("Specialist",SPECIALIST_INSTRUCTION,planner+"\\n\\nSELF-REPAIR: "+sentenceFailure.message+" Rewrite the complete answer in exactly "+sentenceFailure.required+" sentences.",3,prompt+"\\n\\nFORMAT CORRECTION REQUIRED: Your complete answer must contain exactly "+sentenceFailure.required+" sentences. Your previous answer contained "+sentenceFailure.actual+". Return the complete answer in exactly "+sentenceFailure.required+" sentences, with no extra introductory or closing sentence.");
+    specialist=await runAgent("Specialist",SPECIALIST_INSTRUCTION,planner+"\n\nSELF-REPAIR: "+sentenceFailure.message+" Rewrite the complete answer in exactly "+sentenceFailure.required+" sentences.",3,prompt+"\n\nFORMAT CORRECTION REQUIRED: Your complete answer must contain exactly "+sentenceFailure.required+" sentences. Your previous answer contained "+sentenceFailure.actual+". Return the complete answer in exactly "+sentenceFailure.required+" sentences, with no extra introductory or closing sentence.");
     continue;
    }
    failureStage="Reviewer";
