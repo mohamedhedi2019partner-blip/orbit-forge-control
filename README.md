@@ -18,13 +18,13 @@ The current working branch is `staging/worker46-preview-20261212`.
 
 - Preview URL: https://orbit-forge-control-git-stag-a4a106-mohamedhedi2019partner-7493.vercel.app/run
 - The latest Vercel Preview deployment is READY and points to the current Staging branch commit.
-- The Staging Supabase dispatch function is tracked in `supabase/functions/orbit-forge-dispatch-staging/index.ts` and is deployed as version 4. It routes only to the Staging Worker.
+- The Staging Supabase dispatch function is tracked in `supabase/functions/orbit-forge-dispatch-staging/index.ts` and is deployed as version 5. It routes only to the Staging Worker.
 - The Staging Cloudflare Worker is deployed as version 19 with 100% of Staging traffic. Its existing AI, Supabase URL, publishable-key bindings, and SQLite Durable Object export were preserved.
-- GitHub Actions now runs on Staging branches. The latest CI run passed the app tests, frontend build, Supabase helper/ledger tests, and type checks for both dispatch functions.
+- GitHub Actions now runs on Staging branches. The latest successful CI run passed all 105 app tests, ESLint checks (with the repository-wide Prettier formatting rule excluded), the Cloudflare Worker syntax check, frontend build, Supabase helper/ledger tests, and type checks for both dispatch functions. Six non-blocking React Fast Refresh warnings remain in shared UI components; the repository also has pre-existing formatting debt, so no mass reformat was applied.
 - Regression coverage includes arithmetic masking, exact sentence-count validation, Coordinator final-answer repair, provider configuration, and task-state transitions.
 - The latest Staging build has **not yet passed a fresh end-to-end task from the signed-in application UI**. The app therefore reports Cloudflare AI as configured, not verified, until that final check succeeds.
 
-Production Vercel, the production Supabase dispatch function, and the production Cloudflare Worker have not been changed by the Staging work.
+Live production deployments remain unchanged: Vercel production, the production Supabase dispatch function (version 21), and the production Cloudflare Worker are untouched. The production dispatch source file has only a non-deployed cleanup in this Staging branch; no production function deployment was made.
 
 ## Integration status
 
