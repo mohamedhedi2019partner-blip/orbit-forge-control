@@ -75,20 +75,10 @@ export const workflow: Stage[] = [
 
 export interface ActivityEvent {
   id: string;
-  source: "demo" | "real";
   title: string;
   service?: string;
   at: string;
 }
-
-/** Static local demo events. No real events exist until integrations are verified. */
-export const demoEvents: ActivityEvent[] = [
-  { id: "d1", source: "demo", title: "تم إنشاء لوحة AI Hub (MVP)", at: "2026-12-07T11:46:00Z" },
-  { id: "d2", source: "demo", title: "إضافة 12 تكاملًا بحالة «غير متحقق»", service: "github", at: "2026-12-07T11:47:00Z" },
-  { id: "d3", source: "demo", title: "اقتراح مسار العمل Plan → Monitor", at: "2026-12-07T11:48:00Z" },
-  { id: "d4", source: "demo", title: "مثال: نشر تجريبي (غير حقيقي)", service: "vercel", at: "2026-12-07T11:49:00Z" },
-];
-
 
 export function integrationName(id: string): string {
   return integrations.find((i) => i.id === id)?.name ?? id;
