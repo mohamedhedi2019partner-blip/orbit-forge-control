@@ -12,7 +12,7 @@ async function loadWorkerUtilities() {
     .replace(/^export /gm, "");
   const load = new Function(
     helpers +
-      "\nreturn { extractText, cleanText, parseUsageCounter, isReviewApproved, isArithmeticOnlyRejection, findArithmeticErrors, getArithmeticFailure, getCorruptionReason, validateAgentOutput, buildAgentRunOptions, getAgentOutputTokenLimit, getRequestedSentenceCount, countSentences, getSentenceCountFailure, maskSentenceCountRequirementForReviewer, buildReviewerTask, MAX_OUTPUT_TOKENS, RETRY_OUTPUT_TOKENS };",
+      "\nreturn { extractText, cleanText, parseUsageCounter, isReviewApproved, isArithmeticOnlyRejection, findArithmeticErrors, getArithmeticFailure, getCorruptionReason, validateAgentOutput, buildAgentRunOptions, getAgentOutputTokenLimit, getRequestedSentenceCount, countSentences, getSentenceCountFailure, maskArithmeticForReviewer, maskSentenceCountRequirementForReviewer, buildReviewerTask, MAX_OUTPUT_TOKENS, RETRY_OUTPUT_TOKENS };",
   );
   return load();
 }
@@ -127,6 +127,12 @@ describe("deployed Worker pure helpers", () => {
     expect(countSentences("الأولى صحيحة. الثانية صحيحة!")).toBe(2);
     expect(getSentenceCountFailure("الأولى صحيحة. الثانية صحيحة!", "أجب في جملتين")).toBeNull();
     expect(getSentenceCountFailure("الأولى صحيحة. الثانية صحيحة. الثالثة.", "أجب في جملتين")).toMatchObject({ required: 2, actual: 3 });
+  });
+
+  it("masks verified arithmetic results before punctuation without corrupting decimals", async () => {
+    const { maskArithmeticForReviewer } = await loadWorkerUtilities();
+    expect(maskArithmeticForReviewer("17 × 23 يساوي 391. هاذي النتيجة.", "احسب 17 × 23", true)).not.toContain("391");
+    expect(maskArithmeticForReviewer("17 × 23 يساوي 391.0.", "احسب 17 × 23", true)).toContain("391.0");
   });
 
   it("redacts sentence-count constraints before reviewer evaluation", async () => {
