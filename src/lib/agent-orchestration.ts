@@ -168,6 +168,6 @@ export function createDefaultAgentAssignments(): AgentAssignment[] {
   return AGENT_ROLES.map((role) => ({
     role,
     provider: "cloudflare_workers_ai",
-    model: "@cf/zai-org/glm-4.7-flash",
+    model: "@cf/google/gemma-4-26b-a4b-it",
   }));
 }
