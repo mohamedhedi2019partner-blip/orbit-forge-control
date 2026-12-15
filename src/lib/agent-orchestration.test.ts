@@ -15,12 +15,12 @@ describe("agent orchestration configuration", () => {
     expect(AGENT_ROLES).toEqual(["planner", "specialist", "reviewer", "coordinator"]);
   });
 
-  it("uses the model configured by the current Staging Worker", () => {
+  it("leaves the model to the environment-specific Worker configuration", () => {
     expect(createDefaultAgentAssignments()).toEqual(
       AGENT_ROLES.map((role) => ({
         role,
         provider: "cloudflare_workers_ai",
-        model: "@cf/google/gemma-4-26b-a4b-it",
+        model: null,
       })),
     );
   });
