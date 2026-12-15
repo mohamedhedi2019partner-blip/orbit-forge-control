@@ -148,6 +148,14 @@ export function isReviewApproved(s){
  const verdict=String(s||"").trim();
  return /^(?:ACCEPTED|مقبول)[.!؟،:]?$/i.test(verdict);
 }
+export function isArithmeticOnlyRejection(s){
+ const verdict=String(s||"").trim();
+ if(!/^(?:REJECTED|مرفوض)[:：]/i.test(verdict))return false;
+ const body=verdict.replace(/^(?:REJECTED|مرفوض)[:：]\\s*/i,"");
+ const arithmetic=/(arithmetic|calculation|math|multiplication|equation|الحساب|حسابية|العملية الحسابية|النتيجة الحسابية)/i.test(body);
+ const other=/(dialect|tunisian|derja|language|missing|omit|incomplete|format|tone|requirement|requested item|not in two sentences|لهجة|لغة|ناقص|مفقود|جملتين)/i.test(body);
+ return arithmetic&&!other;
+}
 export function getCorruptionReason(s){
  if(!s||s.trim().length<3)return "empty_or_too_short";
  const normalized=s.toLowerCase().replace(/[\u200B-\u200D\uFEFF]/g,"").trim();
@@ -347,9 +355,7 @@ export default{async fetch(request,env,ctx){
    const reviewerTask=maskArithmeticForReviewer(prompt,prompt);
    const reviewerAnswer=maskArithmeticClaimsForReviewer(maskArithmeticForReviewer(specialist,prompt,true));
    reviewer=await runAgent("Reviewer",REVIEWER_INSTRUCTION,"Original user task (arithmetic redacted; Worker validates it):\\n"+reviewerTask+"\\n\\nAnswer to review (verified arithmetic redacted):\\n"+reviewerAnswer+"\\n\\nArithmetic verification is enforced deterministically by the Worker. The arithmetic expression and its verified result have been redacted from this review. Do not assess, infer, reject, or contradict arithmetic. Focus only on the remaining explicit requirements.",2,reviewerTask);
-   const arithmeticOnlyRejection=/^(?:REJECTED|مرفوض)[:：]?\\s*(?:(?:the |requested |provided )?(?:arithmetic|calculation|math|multiplication|result|equation)\\b|(?:17\\s*[×x*]\\s*23))/i.test(reviewer.trim());
-   const hasOtherIssue=/(dialect|tunisian|derja|language|missing|omit|incomplete|format|tone|requirement|requested item|not in two sentences)/i.test(reviewer);
-   if(arithmeticOnlyRejection&&!hasOtherIssue){
+   if(isArithmeticOnlyRejection(reviewer)){
     reviewer="ACCEPTED";
     reviewAccepted=true;
     break;
