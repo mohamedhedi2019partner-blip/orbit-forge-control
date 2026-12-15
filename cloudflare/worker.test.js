@@ -12,7 +12,7 @@ async function loadWorkerUtilities() {
     .replace(/^export /gm, "");
   const load = new Function(
     helpers +
-      "\nreturn { extractText, cleanText, parseUsageCounter, isReviewApproved, isArithmeticOnlyRejection, isUnrequestedDialectOnlyRejection, isSentenceCountOnlyRejection, findArithmeticErrors, getArithmeticFailure, getCorruptionReason, validateAgentOutput, buildAgentRunOptions, getAgentOutputTokenLimit, getRequestedSentenceCount, countSentences, getSentenceCountFailure, maskArithmeticForReviewer, maskSentenceCountRequirementForReviewer, buildReviewerTask, MAX_OUTPUT_TOKENS, RETRY_OUTPUT_TOKENS };",
+      "\nreturn { extractText, cleanText, parseUsageCounter, isReviewApproved, isArithmeticOnlyRejection, isUnrequestedDialectOnlyRejection, isSentenceCountOnlyRejection, findArithmeticErrors, getArithmeticFailure, getCorruptionReason, validateAgentOutput, buildAgentRunOptions, getAgentOutputTokenLimit, getRequestedSentenceCount, countSentences, getSentenceCountFailure, getRequestedLanguage, getLanguageFailure, maskArithmeticForReviewer, maskSentenceCountRequirementForReviewer, buildReviewerTask, MAX_OUTPUT_TOKENS, RETRY_OUTPUT_TOKENS };",
   );
   return load();
 }
@@ -171,6 +171,21 @@ describe("deployed Worker pure helpers", () => {
     expect(isUnrequestedDialectOnlyRejection(verdict, "احسب 17 × 23 وفسّر بالتونسي")).toBe(false);
     expect(isUnrequestedDialectOnlyRejection("REJECTED: The answer lacks Tunisian Derja and omits a requested item.", "احسب 17 × 23")).toBe(false);
     expect(isUnrequestedDialectOnlyRejection("REJECTED: The answer is factually wrong and not in Tunisian Derja.", "احسب 17 × 23")).toBe(false);
+  });
+
+  it("detects explicit French requests and rejects Arabic-script answers before review", async () => {
+    const { getRequestedLanguage, getLanguageFailure } = await loadWorkerUtilities();
+    const prompt = "Rédige en français trois conseils simples pour économiser l’eau à la maison.";
+    expect(getRequestedLanguage(prompt)).toBe("French");
+    expect(getLanguageFailure("إليك ثلاث نصائح بسيطة لتوفير الماء في المنزل.", prompt)).toMatchObject({ requested: "French" });
+    expect(getLanguageFailure("Fermez le robinet pendant le brossage des dents. Réparez les fuites rapidement.", prompt)).toBeNull();
+    expect(getLanguageFailure("احسب 17 × 23 وفسّر النتيجة", "احسب 17 × 23 وفسّر النتيجة")).toBeNull();
+  });
+
+  it("does not mistake an ordinary French task without a language instruction for an explicit French constraint", async () => {
+    const { getRequestedLanguage, getLanguageFailure } = await loadWorkerUtilities();
+    expect(getRequestedLanguage("Quels sont les avantages de l’eau potable ?")).toBeNull();
+    expect(getLanguageFailure("هذه إجابة بالعربية.", "Quels sont les avantages de l’eau potable ?")).toBeNull();
   });
 
   it("keeps the default model call within the configured output limit", async () => {
