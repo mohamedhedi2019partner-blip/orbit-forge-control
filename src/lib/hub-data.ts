@@ -89,7 +89,6 @@ export const demoEvents: ActivityEvent[] = [
   { id: "d4", source: "demo", title: "مثال: نشر تجريبي (غير حقيقي)", service: "vercel", at: "2026-12-07T11:49:00Z" },
 ];
 
-export const realEvents: ActivityEvent[] = [];
 
 export function integrationName(id: string): string {
   return integrations.find((i) => i.id === id)?.name ?? id;
