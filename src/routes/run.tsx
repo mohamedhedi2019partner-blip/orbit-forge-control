@@ -52,7 +52,6 @@ function RunPage() {
   const [runId, setRunId] = useState<string | null>(null);
   const [ledgerSaveStatus, setLedgerSaveStatus] = useState<"saved" | "missing" | null>(null);
   const [error, setError] = useState("");
-  const [authMessage, setAuthMessage] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
 
   useEffect(() => {
@@ -89,7 +88,6 @@ function RunPage() {
     if (authBusy) return;
     setAuthBusy(true);
     setError("");
-    setAuthMessage("");
     try {
       const { error: oauthError } = await supabase.auth.signInWithOAuth({
         provider: "google",
@@ -168,7 +166,6 @@ function RunPage() {
               {authBusy ? "يرجى الانتظار…" : "المتابعة بواسطة Google"}
             </button>
             <p className="text-center text-xs text-muted-foreground">الدخول عبر Google يستعمل البريد والاسم والصورة الأساسية فقط، ولا يطلب صلاحية قراءة Gmail.</p>
-            {authMessage && <p role="status" className="rounded-lg border border-success/30 bg-success/10 p-3 text-sm">{authMessage}</p>}
           </div>
         )}
 
