@@ -198,7 +198,7 @@ export function isUnrequestedDialectOnlyRejection(verdict, task){
  const body=value.replace(/^(?:REJECTED|مرفوض)[:：]\s*/i,"");
  const dialectMention=/(?:tunisian|derja|dialect|اللهجة|لهجة|تونسي|تونسية)/i.test(body);
  const negativeDialect=/(?:\b(?:not|isn't|isnt|incorrect|wrong|lacks?|missing|inappropriate|unnatural|poor|bad|formal|fails?|failed)\b.{0,90}\b(?:tunisian|derja|dialect|arabic|لهجة|اللهجة|تونسي|تونسية|عربي|العربية)\b|\b(?:tunisian|derja|dialect|arabic|لهجة|اللهجة|تونسي|تونسية|عربي|العربية)\b.{0,90}\b(?:not|isn't|isnt|incorrect|wrong|lacks?|missing|inappropriate|unnatural|poor|bad|formal|fails?|failed)\b)/i.test(body);
- const otherIssue=/(?:missing|omit|incomplete|format|tone|requirement|requested item|arithmetic|calculation|math|incorrect fact|wrong fact|ناقص|مفقود|حساب|خطأ|غير صحيح)/i.test(body);
+ const otherIssue=/(?:missing|omit|incomplete|format|tone|requirement|requested item|arithmetic|calculation|math|incorrect fact|wrong fact|factually wrong|wrong answer|incorrect answer|false information|inaccurate|factual error|wrong calculation|ناقص|مفقود|حساب|خطأ|غير صحيح)/i.test(body);
  const explicitlyRequestedDialect=/(?:tunisian|derja|dialect|اللهجة التونسية|لهجة تونسية|بالتونسي|بالدارجة|تونسي|تونسية)/i.test(String(task||""));
  return dialectMention&&negativeDialect&&!otherIssue&&!explicitlyRequestedDialect;
 }
