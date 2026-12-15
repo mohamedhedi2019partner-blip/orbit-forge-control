@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 // @ts-ignore Cloudflare Worker module is plain JavaScript.
-import { cleanText, extractText, getAiErrorDiagnostic, getWorkflowFailure, getArithmeticFailure, isReviewApproved, looksCorrupt, parseUsageCounter, UsageCounter, validateAgentOutput, buildAgentRunOptions, inspectResponseShape, REVIEWER_INSTRUCTION, SPECIALIST_INSTRUCTION, maskArithmeticForReviewer } from "../../cloudflare/worker.js";
+import { cleanText, extractText, getAiErrorDiagnostic, getWorkflowFailure, getArithmeticFailure, isReviewApproved, looksCorrupt, parseUsageCounter, UsageCounter, validateAgentOutput, buildAgentRunOptions, inspectResponseShape, REVIEWER_INSTRUCTION, SPECIALIST_INSTRUCTION, maskArithmeticForReviewer, maskArithmeticClaimsForReviewer } from "../../cloudflare/worker.js";
 
 describe("Cloudflare Worker output validation", () => {
   it("redacts requested arithmetic before the Reviewer sees it", () => {
@@ -12,6 +12,15 @@ describe("Cloudflare Worker output validation", () => {
     expect(answer).toContain("نتيجة حسابية متحقق منها");
   });
 
+
+  it("hides intermediate arithmetic claims from the language reviewer", () => {
+    const answer = "17 × 20 = 340 و17 × 3 = 51، والمجموع 391. هاذي هي النتيجة بالتونسي.";
+    const masked = maskArithmeticClaimsForReviewer(answer);
+    expect(masked).not.toContain("17 × 20");
+    expect(masked).not.toContain("340");
+    expect(masked).not.toContain("17 × 3");
+    expect(masked).toContain("هاذي هي النتيجة بالتونسي.");
+  });
 
   it("checks arithmetic requested by the user even when the answer omits an equation", () => {
     expect(getArithmeticFailure("17 × 23 تساوي 391. هاذي هي النتيجة.", "احسب 17 × 23، وفسّر النتيجة باللهجة التونسية في جملتين.")).toBe(null);
