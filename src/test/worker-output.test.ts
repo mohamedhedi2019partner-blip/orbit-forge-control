@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 // @ts-ignore Cloudflare Worker module is plain JavaScript.
-import { cleanText, extractText, getAiErrorDiagnostic, getWorkflowFailure, getArithmeticFailure, isReviewApproved, isArithmeticOnlyRejection, looksCorrupt, parseUsageCounter, UsageCounter, validateAgentOutput, buildAgentRunOptions, inspectResponseShape, REVIEWER_INSTRUCTION, SPECIALIST_INSTRUCTION, maskArithmeticForReviewer, maskArithmeticClaimsForReviewer } from "../../cloudflare/worker.js";
+import { cleanText, extractText, getAiErrorDiagnostic, getWorkflowFailure, getArithmeticFailure, isReviewApproved, isArithmeticOnlyRejection, looksCorrupt, parseUsageCounter, UsageCounter, validateAgentOutput, buildAgentRunOptions, inspectResponseShape, REVIEWER_INSTRUCTION, SPECIALIST_INSTRUCTION, maskArithmeticForReviewer, maskArithmeticClaimsForReviewer, buildReviewerTask } from "../../cloudflare/worker.js";
 
 describe("Cloudflare Worker output validation", () => {
   it("redacts requested arithmetic before the Reviewer sees it", () => {
@@ -12,6 +12,16 @@ describe("Cloudflare Worker output validation", () => {
     expect(answer).toContain("نتيجة حسابية متحقق منها");
   });
 
+
+  it("passes the actual masked Specialist answer to the Reviewer", () => {
+    const task = maskArithmeticForReviewer("احسب 17 × 23", "احسب 17 × 23");
+    const answer = maskArithmeticClaimsForReviewer(maskArithmeticForReviewer("17 × 23 يساوي 391. هاذي النتيجة.", "احسب 17 × 23", true));
+    const reviewerInput = buildReviewerTask(task, answer);
+    expect(reviewerInput).toContain("Answer to review");
+    expect(reviewerInput).toContain("هاذي النتيجة.");
+    expect(reviewerInput).not.toContain("17 × 23");
+    expect(reviewerInput).not.toContain("391");
+  });
 
   it("hides intermediate arithmetic claims from the language reviewer", () => {
     const answer = "17 × 20 = 340 و17 × 3 = 51، والمجموع 391. هاذي هي النتيجة بالتونسي.";
