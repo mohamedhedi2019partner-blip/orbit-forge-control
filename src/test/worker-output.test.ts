@@ -38,13 +38,27 @@ describe("Cloudflare Worker output validation", () => {
     expect(reviewerInput).not.toContain("391");
   });
 
-  it("hides intermediate arithmetic claims from the language reviewer", () => {
+  it("redacts symbolic arithmetic but preserves surrounding explanation for the language reviewer", () => {
     const answer = "17 × 20 = 340 و17 × 3 = 51، والمجموع 391. هاذي هي النتيجة بالتونسي.";
     const masked = maskArithmeticClaimsForReviewer(answer);
     expect(masked).not.toContain("17 × 20");
     expect(masked).not.toContain("340");
     expect(masked).not.toContain("17 × 3");
+    expect(masked).toContain("[عملية حسابية]");
     expect(masked).toContain("هاذي هي النتيجة بالتونسي.");
+  });
+
+  it("preserves Tunisian verbal calculation explanations while redacting their numbers", () => {
+    const answer = "17 في 23 يطلعولنا 391. نحسبوها هكّا: 17 في 20 يطلعولنا 340، و17 في 3 يطلعولنا 51، وكي نزيدوهم لبعضهم نلقاو 391.";
+    const masked = maskArithmeticClaimsForReviewer(answer);
+    expect(masked).toContain("نحسبوها هكّا:");
+    expect(masked).toContain("وكي نزيدوهم لبعضهم نلقاو");
+    expect(masked).toContain("[عملية حسابية]");
+    expect(masked).not.toContain("17");
+    expect(masked).not.toContain("20");
+    expect(masked).not.toContain("391");
+    expect(masked).not.toContain("340");
+    expect(masked).not.toContain("51");
   });
 
   it("checks arithmetic requested by the user even when the answer omits an equation", () => {
