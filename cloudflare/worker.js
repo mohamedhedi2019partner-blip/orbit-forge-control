@@ -123,18 +123,18 @@ export function maskSentenceCountRequirementForReviewer(text){
   .replace(/جملة واحدة|جملتين|ثلاث جمل|ثلاثة جمل|أربع جمل|أربعة جمل|خمسة جمل/g,"[عدد الجمل متحقق منه آلياً]");
 }
 export function buildReviewerTask(task,answer){
- return "Original user task (arithmetic and sentence-count requirements redacted; Worker validates both):\\n"+String(task||"")+"\\n\\nAnswer to review (numeric claims redacted; explanatory wording preserved):\\n"+String(answer||"")+"\\n\\nThe Worker validates all requested arithmetic and the exact sentence count. Numeric values and calculation expressions may appear as [عدد] or [عملية حسابية]. Do not infer that an explanation is missing because its numbers are redacted. Check whether explanatory wording is present, and review only the remaining explicit requirements such as language and dialect.";
+ return "Original user task (arithmetic and sentence-count requirements redacted; Worker validates both):\n"+String(task||"")+"\n\nAnswer to review (numeric claims redacted; explanatory wording preserved):\n"+String(answer||"")+"\n\nThe Worker validates all requested arithmetic and the exact sentence count. Numeric values and calculation expressions may appear as [عدد] or [عملية حسابية]. Do not infer that an explanation is missing because its numbers are redacted. Check whether explanatory wording is present, and review only the remaining explicit requirements such as language and dialect.";
 }
 
 export function maskArithmeticClaimsForReviewer(text){
- return String(text||"").split(/(?<=[.!؟])|\\n/).map(sentence=>{
-  const hasSymbolicCalculation=/\\d+\\s*(?:[×xX*÷/=+\\-])\\s*\\d+/.test(sentence);
-  const hasVerbalCalculation=/\\d+\\s+(?:في|ضرب|مضروب\\s+في)\\s+\\d+/u.test(sentence);
+ return String(text||"").split(/(?<=[.!؟])|\n/).map(sentence=>{
+  const hasSymbolicCalculation=/\d+\s*(?:[×xX*÷/=+\-])\s*\d+/.test(sentence);
+  const hasVerbalCalculation=/\d+\s+(?:في|ضرب|مضروب\s+في)\s+\d+/u.test(sentence);
   if(!hasSymbolicCalculation&&!hasVerbalCalculation)return sentence;
   return sentence
-   .replace(/\\d+(?:[.,]\\d+)?/g,"[عدد]")
-   .replace(/\\[عدد\\]\\s*(?:[×xX*÷/=+\\-])\\s*\\[عدد\\]/g,"[عملية حسابية]")
-   .replace(/\\[عدد\\]\\s+(?:في|ضرب|مضروب\\s+في)\\s+\\[عدد\\]/gu,"[عملية حسابية]");
+   .replace(/\d+(?:[.,]\d+)?/g,"[عدد]")
+   .replace(/\[عدد\]\s*(?:[×xX*÷/=+\-])\s*\[عدد\]/g,"[عملية حسابية]")
+   .replace(/\[عدد\]\s+(?:في|ضرب|مضروب\s+في)\s+\[عدد\]/gu,"[عملية حسابية]");
  }).join("");
 }
 
