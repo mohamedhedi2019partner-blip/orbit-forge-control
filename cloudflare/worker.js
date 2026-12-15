@@ -184,6 +184,14 @@ export function isReviewApproved(s){
  const verdict=String(s||"").trim();
  return /^(?:ACCEPTED|مقبول)[.!؟،:]?$/i.test(verdict);
 }
+export function isSentenceCountOnlyRejection(s){
+ const verdict=String(s||"").trim();
+ if(!/^(?:REJECTED|مرفوض)[:：]/i.test(verdict))return false;
+ const body=verdict.replace(/^(?:REJECTED|مرفوض)[:：]\\s*/i,"");
+ const sentenceCount=/(?:sentence\\s*count|sentences?|جملة|جملتين|عدد\\s+الجمل)/i.test(body);
+ const other=/(dialect|tunisian|derja|language|missing|omit|incomplete|format|tone|arithmetic|calculation|math|incorrect|wrong|requirement|requested item|لهجة|لغة|ناقص|مفقود|حساب|خطأ)/i.test(body);
+ return sentenceCount&&!other;
+}
 export function isArithmeticOnlyRejection(s){
  const verdict=String(s||"").trim();
  if(!/^(?:REJECTED|مرفوض)[:：]/i.test(verdict))return false;
@@ -400,7 +408,7 @@ export default{async fetch(request,env,ctx){
    const reviewerAnswer=maskArithmeticClaimsForReviewer(maskArithmeticForReviewer(specialist,prompt,true));
    const reviewerInput=buildReviewerTask(reviewerTask,reviewerAnswer);
    reviewer=await runAgent("Reviewer",REVIEWER_INSTRUCTION,"",2,reviewerInput);
-   if(isArithmeticOnlyRejection(reviewer)){
+   if((isArithmeticOnlyRejection(reviewer)&&!getArithmeticFailure(specialist,prompt))||(isSentenceCountOnlyRejection(reviewer)&&!getSentenceCountFailure(specialist,prompt))){
     reviewer="ACCEPTED";
     reviewAccepted=true;
     break;
