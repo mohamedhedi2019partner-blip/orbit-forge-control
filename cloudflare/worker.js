@@ -118,12 +118,12 @@ export function maskArithmeticForReviewer(text,taskPrompt,maskResults=false){
 
 export function maskSentenceCountRequirementForReviewer(text){
  return String(text||"")
-  .replace(/\\b(?:exactly\\s+)?\\d+\\s+sentences?\\b/gi,"[sentence count checked automatically]")
-  .replace(/\\b(?:in\\s+)?(?:one|two|three|four|five)\\s+sentences?\\b/gi,"[sentence count checked automatically]")
+  .replace(/\b(?:exactly\s+)?\d+\s+sentences?\b/gi,"[sentence count checked automatically]")
+  .replace(/\b(?:in\s+)?(?:one|two|three|four|five)\s+sentences?\b/gi,"[sentence count checked automatically]")
   .replace(/جملة واحدة|جملتين|ثلاث جمل|ثلاثة جمل|أربع جمل|أربعة جمل|خمسة جمل/g,"[عدد الجمل متحقق منه آلياً]");
 }
 export function buildReviewerTask(task,answer){
- return "Original user task (arithmetic and sentence-count requirements redacted; Worker validates both):\\n"+String(task||"")+"\\n\\nAnswer to review (verified arithmetic redacted):\\n"+String(answer||"")+"\\n\\nArithmetic and requested sentence count are enforced deterministically by the Worker. Do not assess, infer, reject, or contradict either requirement. Focus only on the remaining explicit requirements.";
+ return "Original user task (arithmetic and sentence-count requirements redacted; Worker validates both):\n"+String(task||"")+"\n\nAnswer to review (verified arithmetic redacted):\n"+String(answer||"")+"\n\nArithmetic and requested sentence count are enforced deterministically by the Worker. Do not assess, infer, reject, or contradict either requirement. Focus only on the remaining explicit requirements.";
 }
 
 export function maskArithmeticClaimsForReviewer(text){
