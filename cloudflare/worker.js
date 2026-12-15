@@ -271,8 +271,8 @@ export function validateAgentOutput(result,minChars=12){
 }
 export function getRequestedLanguage(taskPrompt){
  const prompt=String(taskPrompt||"").toLowerCase();
- if(/\\b(?:en français|en langue française|réponds? en français|rédige(?:r)?[^.\\n]{0,50}en français|écris?[^.\\n]{0,50}en français|en francais)\\b/u.test(prompt))return "French";
- if(/\\b(?:in english|write in english|answer in english|respond in english)\\b/i.test(prompt))return "English";
+ if(/\b(?:en français|en langue française|réponds? en français|rédige(?:r)?[^.\n]{0,50}en français|écris?[^.\n]{0,50}en français|en francais)\b/u.test(prompt))return "French";
+ if(/\b(?:in english|write in english|answer in english|respond in english)\b/i.test(prompt))return "English";
  if(/(?:بالعربية|بالعربي|اكتب بالعربية|أجب بالعربية)/u.test(prompt))return "Arabic";
  return null;
 }
@@ -280,7 +280,7 @@ export function getLanguageFailure(answer,taskPrompt=""){
  const requested=getRequestedLanguage(taskPrompt);
  if(!requested)return null;
  const text=String(answer||"");
- const arabic=(text.match(/[\\u0600-\\u06FF]/g)||[]).length;
+ const arabic=(text.match(/[\u0600-\u06FF]/g)||[]).length;
  const latin=(text.match(/[A-Za-zÀ-ÖØ-öø-ÿ]/g)||[]).length;
  if((requested==="French"||requested==="English")&&arabic>=8&&arabic>latin*0.15){
   return {requested,message:"The answer must be written in "+requested+", but it contains substantial Arabic-script text. Rewrite the complete answer in "+requested+" only."};
