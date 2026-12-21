@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
-import { ALLOWED_ORIGINS, corsHeadersFor, reply } from "../_shared/http.ts";
+import { isAllowedOrigin, corsHeadersFor, reply } from "../_shared/http.ts";
 import { parseLatestCommit, parseRepositoryMetadata } from "../_shared/github-repository-inspection.ts";
 
 const REPOSITORY = "mohamedhedi2019partner-blip/orbit-forge-control";
@@ -23,9 +23,9 @@ async function githubGet(path: string, token: string): Promise<unknown> {
 
 Deno.serve(async (req: Request) => {
   const origin = req.headers.get("Origin");
-  if (origin && !ALLOWED_ORIGINS.has(origin)) return new Response(null, { status: 403 });
+  if (origin && !isAllowedOrigin(origin)) return new Response(null, { status: 403 });
   if (req.method === "OPTIONS") {
-    if (!origin || !ALLOWED_ORIGINS.has(origin)) return new Response(null, { status: 403 });
+    if (!origin || !isAllowedOrigin(origin)) return new Response(null, { status: 403 });
     return new Response(null, { status: 204, headers: corsHeadersFor(origin) });
   }
   if (req.method !== "POST") return reply(405, { error: "method_not_allowed" }, origin);
