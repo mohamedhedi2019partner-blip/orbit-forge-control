@@ -10,13 +10,20 @@ export const ALLOWED_ORIGINS = new Set([
   "https://id-preview--4cd48d14-ed04-4cac-adb0-92a19a3ad6f7.lovable.app",
 ]);
 
+export function isAllowedOrigin(origin: string | null): boolean {
+  return Boolean(origin && (
+    ALLOWED_ORIGINS.has(origin) ||
+    /^https:\/\/orbit-forge-control-[a-z0-9-]+-mohamedhedi2019partner-7493\.vercel\.app$/i.test(origin)
+  ));
+}
+
 export function corsHeadersFor(origin: string | null): Record<string, string> {
   const headers: Record<string, string> = {
     "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
     "Access-Control-Allow-Methods": "POST, OPTIONS",
     "Vary": "Origin",
   };
-  if (origin && ALLOWED_ORIGINS.has(origin)) {
+  if (isAllowedOrigin(origin)) {
     headers["Access-Control-Allow-Origin"] = origin;
   }
   return headers;
