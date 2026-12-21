@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { runRepositoryRepair } from "./repair-agent.js";
 const MODEL="@cf/google/gemma-4-26b-a4b-it";
 const DAILY_TASK_LIMIT=20,DAILY_USER_TASK_LIMIT=10,MAX_PROMPT_CHARS=3000,MAX_OUTPUT_TOKENS=1024,RETRY_OUTPUT_TOKENS=4096;
 const ALLOWED_ORIGINS=new Set(["https://orbit-forge-control.vercel.app","https://orbit-forge-control-git-stag-a4a106-mohamedhedi2019partner-7493.vercel.app",  "https://orbit-forge-control-hgewt50bo-mohamedhedi2019partner-7493.vercel.app",
@@ -352,12 +353,29 @@ export default{async fetch(request,env,ctx){
  if(request.method==="OPTIONS"){if(!ALLOWED_ORIGINS.has(origin))return new Response(null,{status:403});return new Response(null,{status:204,headers:{"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Methods":"POST, OPTIONS, GET","Access-Control-Allow-Headers":"Content-Type, Authorization","Access-Control-Max-Age":"86400","Vary":"Origin"}});}
  if(origin&&!ALLOWED_ORIGINS.has(origin))return json({error:"Origin not allowed"},403,origin);
  if(url.pathname==="/health"&&request.method==="GET")return json({status:"ready",engine:"Cloudflare Workers AI",model:MODEL,agents:["planner","specialist","reviewer","coordinator"],dailyTaskLimit:DAILY_TASK_LIMIT,dailyUserTaskLimit:DAILY_USER_TASK_LIMIT,defaultOutputTokensPerAgent:MAX_OUTPUT_TOKENS,maxOutputTokensPerAgent:RETRY_OUTPUT_TOKENS,paidProvidersEnabled:false},200,origin);
- if(url.pathname!=="/run"||request.method!=="POST")return json({error:"Not found"},404,origin);
+ if((url.pathname!=="/run"&&url.pathname!=="/repair")||request.method!=="POST")return json({error:"Not found"},404,origin);
  const authorization=request.headers.get("Authorization")||"";
  if(!authorization.startsWith("Bearer "))return json({error:"A signed-in Supabase session is required."},401,origin);
  const authResponse=await fetch(env.SUPABASE_URL+"/auth/v1/user",{headers:{"apikey":env.SUPABASE_ANON_KEY,"Authorization":authorization}});
  if(!authResponse.ok)return json({error:"Session expired or invalid. Sign in again."},401,origin);
  const user=await authResponse.json();if(!user?.id)return json({error:"Unable to verify account."},401,origin);
+ if(url.pathname==="/repair"){
+  if(!env.GITHUB_REPAIR_TOKEN)return json({error:"github_repair_not_configured",message:"إصلاح الكود الآلي مازال يستنّى رمز GitHub آمن على الخادم."},503,origin);
+  const repairLength=Number(request.headers.get("Content-Length")||"0");
+  if(Number.isFinite(repairLength)&&repairLength>12000)return json({error:"Request body is too large."},413,origin);
+  let repairBody;try{repairBody=await request.json();}catch{return json({error:"Invalid JSON body."},400,origin);}
+  const repairPrompt=typeof repairBody?.prompt==="string"?repairBody.prompt.trim():"";
+  if(!repairPrompt||repairPrompt.length>MAX_PROMPT_CHARS)return json({error:"Task must contain 1 to "+MAX_PROMPT_CHARS+" characters."},400,origin);
+  try{
+   const repairResult=await runRepositoryRepair(repairPrompt,env);
+   return json(repairResult,200,origin);
+  }catch(error){
+   const message=String(error?.message||"repair_failed").slice(0,180);
+   const status=message==="github_repair_not_configured"?503:message.startsWith("github_http_")?502:422;
+   console.error("Guarded repository repair failed",{userId:user.id,error:message});
+   return json({success:false,error:message,message:"لم يتم تغيير الفرع الرئيسي أو الإنتاج. راجع سبب فشل الإصلاح."},status,origin);
+  }
+ }
  const contentLength=Number(request.headers.get("Content-Length")||"0");
  if(Number.isFinite(contentLength)&&contentLength>12000)return json({error:"Request body is too large."},413,origin);
  let body;try{body=await request.json();}catch{return json({error:"Invalid JSON body."},400,origin);}
