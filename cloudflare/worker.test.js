@@ -8,7 +8,7 @@ async function loadWorkerUtilities() {
   if (helpersEnd < 0) throw new Error("UsageCounter boundary not found");
   const helpers = source
     .slice(0, helpersEnd)
-    .replace(/^import .*;\s*$/m, "")
+    .replace(/^import .*;\s*$/gm, "")
     .replace(/^export /gm, "");
   const load = new Function(
     helpers +
