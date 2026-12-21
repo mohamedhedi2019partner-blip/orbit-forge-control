@@ -4,6 +4,8 @@ export const ALLOWED_ORIGINS = new Set([
   "https://orbit-forge-control-qnfx267te-mohamedhedi2019partner-7493.vercel.app",
   "https://orbit-forge-control-git-main-mohamedhedi2019partner-7493.vercel.app",
   "https://orbit-forge-control-git-stag-a4a106-mohamedhedi2019partner-7493.vercel.app",
+  "https://orbit-forge-control-git-agen-8b163e-mohamedhedi2019partner-7493.vercel.app",
+  "https://orbit-forge-control-jlbz0o2b0-mohamedhedi2019partner-7493.vercel.app",
   "https://id-preview--4cd48d14-ed04-4cac-adb0-92a19a3ad6f7.lovable.app",
 ]);
 
