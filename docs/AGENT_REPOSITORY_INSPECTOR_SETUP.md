@@ -36,9 +36,11 @@ supabase secrets set GITHUB_TOKEN
 
 When prompted, provide the token locally. Do not put the token literal in shell history or share it in a message.
 
-## 3. Deploy only the read-only inspector to Staging
+## 3. Deployment status
 
-From a trusted checkout linked to the correct Supabase project:
+The read-only `orbit-forge-repository-inspector` Edge Function is already deployed to the Supabase project (version 1, JWT verification enabled). It is fail-closed and returns HTTP 503 until the server-side `GITHUB_TOKEN` secret is configured.
+
+No redeployment is needed after adding the secret. If the function source changes later, deploy only this function from a trusted checkout linked to the correct Supabase project:
 
 ```sh
 supabase functions deploy orbit-forge-repository-inspector
