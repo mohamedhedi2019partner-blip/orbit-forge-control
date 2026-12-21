@@ -12,7 +12,7 @@ async function loadWorkerUtilities() {
     .replace(/^export /gm, "");
   const load = new Function(
     helpers +
-      "\nreturn { extractText, cleanText, parseUsageCounter, isReviewApproved, isArithmeticOnlyRejection, isUnrequestedDialectOnlyRejection, isSentenceCountOnlyRejection, findArithmeticErrors, getArithmeticFailure, getCorruptionReason, validateAgentOutput, buildAgentRunOptions, getAgentOutputTokenLimit, getRequestedSentenceCount, countSentences, getSentenceCountFailure, getRequestedLanguage, getLanguageFailure, maskArithmeticForReviewer, maskSentenceCountRequirementForReviewer, buildReviewerTask, MAX_OUTPUT_TOKENS, RETRY_OUTPUT_TOKENS };",
+      "\nreturn { extractText, cleanText, parseUsageCounter, isReviewApproved, isArithmeticOnlyRejection, isUnrequestedDialectOnlyRejection, isFalseDialectPositiveRejection, isSentenceCountOnlyRejection, findArithmeticErrors, getArithmeticFailure, getCorruptionReason, validateAgentOutput, buildAgentRunOptions, getAgentOutputTokenLimit, getRequestedSentenceCount, countSentences, getSentenceCountFailure, getRequestedLanguage, getLanguageFailure, maskArithmeticForReviewer, maskSentenceCountRequirementForReviewer, buildReviewerTask, MAX_OUTPUT_TOKENS, RETRY_OUTPUT_TOKENS };",
   );
   return load();
 }
@@ -153,6 +153,17 @@ describe("deployed Worker pure helpers", () => {
     expect(getSentenceCountFailure(answer + " يعطيك الصحة.", prompt)).not.toBe(null);
     expect(isSentenceCountOnlyRejection("REJECTED: The answer is not in Tunisian Derja and contains three sentences.")).toBe(false);
     expect(isSentenceCountOnlyRejection("REJECTED: The arithmetic is incorrect; the answer contains three sentences.")).toBe(false);
+  });
+
+  it("does not treat natural Tunisian wording or numbered-list formatting as formal Arabic", async () => {
+    const { isFalseDialectPositiveRejection } = await loadWorkerUtilities();
+    const prompt = "احسب 17 × 23 وفسّر النتيجة بالتونسي";
+    const answer = "نفسّر الحساب هكّا: 17 في 20 يطلعولنا 340، و17 في 3 يطلعولنا 51، وكي نزيدوهم لبعضهم نلقاو 391.";
+    const falsePositive = "REJECTED: The phrase 'نفسّر الحساب هكّا' and the numbered list are formal.";
+    expect(isFalseDialectPositiveRejection(falsePositive, prompt, answer)).toBe(true);
+    expect(isFalseDialectPositiveRejection("REJECTED: The answer is factually wrong and lacks Tunisian dialect; the phrase 'نفسّر الحساب هكّا' is formal.", prompt, answer)).toBe(false);
+    expect(isFalseDialectPositiveRejection(falsePositive, "احسب 17 × 23", answer)).toBe(false);
+    expect(isFalseDialectPositiveRejection(falsePositive, prompt, "إليك شرح العملية الحسابية بالتفصيل.")).toBe(false);
   });
 
   it("recognizes arithmetic-only rejection when the reviewer positively mentions dialect", async () => {
