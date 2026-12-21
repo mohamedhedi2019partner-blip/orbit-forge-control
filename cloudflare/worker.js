@@ -366,10 +366,31 @@ export default{async fetch(request,env,ctx){
   let repairBody;try{repairBody=await request.json();}catch{return json({error:"Invalid JSON body."},400,origin);}
   const repairPrompt=typeof repairBody?.prompt==="string"?repairBody.prompt.trim():"";
   if(!repairPrompt||repairPrompt.length>MAX_PROMPT_CHARS)return json({error:"Task must contain 1 to "+MAX_PROMPT_CHARS+" characters."},400,origin);
+  if(!ctx?.exports?.UsageCounter)return json({error:"Usage protection is not configured."},503,origin);
+  const repairDay=new Date().toISOString().slice(0,10);
+  let repairReservation;
+  try{
+   const counterId=ctx.exports.UsageCounter.idFromName("orbit-forge-daily-limits");
+   const counter=ctx.exports.UsageCounter.get(counterId);
+   const reserved=await counter.fetch("https://usage-counter/reserve",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({operation:"reserve",day:repairDay,userId:user.id,globalLimit:DAILY_TASK_LIMIT,userLimit:DAILY_USER_TASK_LIMIT})});
+   const reservation=await reserved.json();
+   if(!reserved.ok||typeof reservation?.allowed!=="boolean")return json({error:"Usage protection is temporarily unavailable."},503,origin);
+   if(!reservation.allowed)return json({error:"The daily task limit has been reached.",limitType:reservation.limitType},429,origin);
+   repairReservation=reservation.token;
+  }catch{return json({error:"Usage protection is temporarily unavailable."},503,origin);}
+  const finalizeRepairReservation=async(operation)=>{
+   if(!repairReservation)return;
+   try{
+    const counterId=ctx.exports.UsageCounter.idFromName("orbit-forge-daily-limits");
+    await ctx.exports.UsageCounter.get(counterId).fetch("https://usage-counter/"+operation,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({operation,day:repairDay,userId:user.id,token:repairReservation})});
+   }catch{}
+  };
   try{
    const repairResult=await runRepositoryRepair(repairPrompt,env);
+   await finalizeRepairReservation("commit");
    return json(repairResult,200,origin);
   }catch(error){
+   await finalizeRepairReservation("release");
    const message=String(error?.message||"repair_failed").slice(0,180);
    const status=message==="github_repair_not_configured"?503:message.startsWith("github_http_")?502:422;
    console.error("Guarded repository repair failed",{userId:user.id,error:message});
