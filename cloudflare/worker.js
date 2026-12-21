@@ -4,7 +4,7 @@ const MODEL="@cf/google/gemma-4-26b-a4b-it";
 const DAILY_TASK_LIMIT=20,DAILY_USER_TASK_LIMIT=10,MAX_PROMPT_CHARS=3000,MAX_OUTPUT_TOKENS=1024,RETRY_OUTPUT_TOKENS=4096;
 const ALLOWED_ORIGINS=new Set(["https://orbit-forge-control.vercel.app","https://orbit-forge-control-git-stag-a4a106-mohamedhedi2019partner-7493.vercel.app",  "https://orbit-forge-control-hgewt50bo-mohamedhedi2019partner-7493.vercel.app",
 "https://orbit-forge-control-qnfx267te-mohamedhedi2019partner-7493.vercel.app","https://orbit-forge-control-git-main-mohamedhedi2019partner-7493.vercel.app","https://orbit-forge-control-9lz38euvn-mohamedhedi2019partner-7493.vercel.app","https://id-preview--4cd48d14-ed04-4cac-adb0-92a19a3ad6f7.lovable.app"]);
-function isAllowedOrigin(origin){return ALLOWED_ORIGINS.has(origin)||/^https:\/\/orbit-forge-control-[a-z0-9-]+-mohamedhedi2019partner-7493\.vercel\\.app$/i.test(origin||"");}
+function isAllowedOrigin(origin){return ALLOWED_ORIGINS.has(origin)||/^https:\/\/orbit-forge-control-[a-z0-9-]+-mohamedhedi2019partner-7493\.vercel\.app$/i.test(origin||"");}
 function json(data,status=200,origin=""){const headers={"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Vary":"Origin"};if(origin&&ALLOWED_ORIGINS.has(origin)){headers["Access-Control-Allow-Origin"]=origin;headers["Access-Control-Allow-Methods"]="POST, OPTIONS, GET";headers["Access-Control-Allow-Headers"]="Content-Type, Authorization";}return new Response(JSON.stringify(data),{status,headers});}
 export function extractText(value,depth=0){
  if(depth>12||value==null)return "";
