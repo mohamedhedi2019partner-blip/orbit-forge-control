@@ -14,7 +14,7 @@ describe("guarded repository repair helpers", () => {
 
   it("parses plain JSON and fenced JSON model output", () => {
     expect(parseModelJson('{"paths":["src/a.ts"]}')).toEqual({ paths: ["src/a.ts"] });
-    expect(parseModelJson('```json\\n{"paths":["src/a.ts"]}\\n```')).toEqual({ paths: ["src/a.ts"] });
+    expect(parseModelJson('```json\n{"paths":["src/a.ts"]}\n```')).toEqual({ paths: ["src/a.ts"] });
     expect(parseModelJson("not json")).toBeNull();
   });
 
@@ -42,8 +42,8 @@ describe("guarded repository repair helpers", () => {
   it("rejects empty, excessive, and oversized edit batches", () => {
     expect(validateRepairEdits({ edits: [] }, [])).toMatchObject({ valid: false, reason: "invalid_edit_count" });
     expect(validateRepairEdits(
-      { edits: [{ path: "src/a.ts", find: "a", replace: "b" }] },
-      [{ path: "src/a.ts", content: "a".repeat(12001) }],
+      { edits: [{ path: "src/a.ts", find: "needle", replace: "changed" }] },
+      [{ path: "src/a.ts", content: "x".repeat(12000) + "needle" }],
     )).toMatchObject({ valid: false, reason: "change_size_limit" });
   });
 });
