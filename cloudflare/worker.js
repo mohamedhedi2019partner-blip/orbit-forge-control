@@ -208,7 +208,7 @@ export function isFalseDialectPositiveRejection(verdict,task,answer){
  const body=value.replace(/^(?:REJECTED|مرفوض)[:：]\s*/i,"");
  const requested=/(?:tunisian|derja|dialect|اللهجة التونسية|لهجة تونسية|بالتونسي|بالدارجة|تونسي|تونسية)/i.test(String(task||""));
  if(!requested)return false;
- const otherIssue=/(?:missing|omit|incomplete|requested item|arithmetic|calculation|math|incorrect fact|wrong fact|factually wrong|wrong answer|incorrect answer|false information|inaccurate|factual error|wrong calculation|ناقص|مفقود|حساب|خطأ|غير صحيح)/i.test(body);
+ const otherIssue=/(?:missing|omit|incomplete|requested item|arithmetic|calculation|math|incorrect fact|wrong fact|factually wrong|wrong answer|incorrect answer|false information|inaccurate|factual error|wrong calculation|ناقص|مفقود|خطأ|غير صحيح)/i.test(body);
  if(otherIssue)return false;
  const acceptedPhrases=["نفسّر الحساب هكّا","نفسر الحساب هكا","نحسبوها هكّا","نحسبوها هكا"];
  const answerText=String(answer||"");
