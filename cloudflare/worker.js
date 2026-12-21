@@ -205,15 +205,16 @@ export function isUnrequestedDialectOnlyRejection(verdict, task){
 export function isFalseDialectPositiveRejection(verdict,task,answer){
  const value=String(verdict||"").trim();
  if(!/^(?:REJECTED|مرفوض)[:：]/i.test(value))return false;
- const body=value.replace(/^(?:REJECTED|مرفوض)[:：]\\s*/i,"");
+ const body=value.replace(/^(?:REJECTED|مرفوض)[:：]\s*/i,"");
  const requested=/(?:tunisian|derja|dialect|اللهجة التونسية|لهجة تونسية|بالتونسي|بالدارجة|تونسي|تونسية)/i.test(String(task||""));
  if(!requested)return false;
- const dialectFailure=/(?:formal|modern standard|pan-arabic|unnatural|lacks?|not|incorrect|wrong|fails?|failed).{0,100}(?:tunisian|derja|dialect|arabic|لهجة|اللهجة|تونسي|تونسية|عربي|العربية)|(?:tunisian|derja|dialect|arabic|لهجة|اللهجة|تونسي|تونسية|عربي|العربية).{0,100}(?:formal|modern standard|pan-arabic|unnatural|lacks?|not|incorrect|wrong|fails?|failed)/i.test(body);
- const otherIssue=/(?:missing|omit|incomplete|format requirement|tone requirement|requested item|arithmetic|calculation|math|incorrect fact|wrong fact|factually wrong|wrong answer|incorrect answer|false information|inaccurate|factual error|wrong calculation|ناقص|مفقود|حساب|خطأ|غير صحيح)/i.test(body);
- if(!dialectFailure||otherIssue)return false;
+ const otherIssue=/(?:missing|omit|incomplete|requested item|arithmetic|calculation|math|incorrect fact|wrong fact|factually wrong|wrong answer|incorrect answer|false information|inaccurate|factual error|wrong calculation|ناقص|مفقود|حساب|خطأ|غير صحيح)/i.test(body);
+ if(otherIssue)return false;
  const acceptedPhrases=["نفسّر الحساب هكّا","نفسر الحساب هكا","نحسبوها هكّا","نحسبوها هكا"];
  const answerText=String(answer||"");
- return acceptedPhrases.some(phrase=>answerText.includes(phrase)&&body.includes(phrase));
+ const phraseEvidence=acceptedPhrases.some(phrase=>answerText.includes(phrase)&&body.includes(phrase));
+ const labelsNaturalTunisianPhrase=/(?:formal|modern standard|pan-arabic|unnatural|numbered list|numbering|list are formal)/i.test(body);
+ return phraseEvidence&&labelsNaturalTunisianPhrase;
 }
 export function isArithmeticOnlyRejection(s){
  const verdict=String(s||"").trim();
