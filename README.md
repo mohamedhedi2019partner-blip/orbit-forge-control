@@ -22,7 +22,8 @@ The current working branch is `staging/worker46-preview-20261212`.
 - The Staging Cloudflare Worker is deployed as version 19 with 100% of Staging traffic. Its existing AI, Supabase URL, publishable-key bindings, and SQLite Durable Object export were preserved.
 - GitHub Actions now runs on Staging branches. The latest successful CI run passed all 104 app tests, ESLint checks (with the repository-wide Prettier formatting rule excluded), the Cloudflare Worker syntax check, frontend build, Supabase helper/ledger tests, and type checks for both dispatch functions. Six non-blocking React Fast Refresh warnings remain in shared UI components; the repository also has pre-existing formatting debt, so no mass reformat was applied.
 - Regression coverage includes arithmetic masking, exact sentence-count validation, Coordinator final-answer repair, provider configuration, and task-state transitions.
-- The overview and activity pages show only persisted, real activity; local demo events were removed.\n- The latest Staging build has **not yet passed a fresh end-to-end task from the signed-in application UI**. The app therefore reports Cloudflare AI as configured, not verified, until that final check succeeds.
+- The overview and activity pages show only persisted, real activity; local demo events were removed.
+- The latest Staging build has **not yet passed a fresh end-to-end task from the signed-in application UI**. The app therefore reports Cloudflare AI as configured, not verified, until that final check succeeds.
 
 Live production deployments remain unchanged: Vercel production, the production Supabase dispatch function (version 21), and the production Cloudflare Worker are untouched. The production dispatch source file has only a non-deployed cleanup in this Staging branch; no production function deployment was made.
 
@@ -35,6 +36,14 @@ The Integrations page distinguishes between:
 - **Not verified:** no working in-app integration has been established.
 
 A connected ChatGPT connector, a GitHub repository connection, or a hosting deployment does not by itself mean that the corresponding provider has an API integration inside this application.
+
+## Guarded repository repair
+
+A draft PR adds a signed-in, read-only GitHub repository inspector to the Staging `/run` page. It reads repository metadata and the latest commit only; it cannot modify files or create branches.
+
+To enable this read-only feature, follow [the secure repository-inspector setup guide](docs/AGENT_REPOSITORY_INSPECTOR_SETUP.md). It requires a fine-grained GitHub token limited to this repository with Metadata: read and Contents: read, stored as a Supabase Edge Function secret named `GITHUB_TOKEN`.
+
+Automated code patching, branch creation, PR creation, merge, and deployment are not enabled. Those require separate implementation, separately scoped credentials, passing CI, and explicit approval.
 
 ## Data and security
 
