@@ -6,13 +6,13 @@
 - All four roles currently call the same Cloudflare Workers AI model: `@cf/zai-org/glm-4.7-flash`.
 - Claude and Manus are not configured as application providers.
 - No Claude or Manus task may be created until a real provider connection exists and the user explicitly approves any potentially billable action.
-- Supabase now contains `agent_tasks` and `agent_task_events`. Both tables have RLS enabled. Authenticated users have read-only access scoped to their own `user_id`; only `service_role` can create or mutate task records. Both tables are currently empty.
+- Supabase contains `agent_tasks` and `agent_task_events`, with RLS enabled. A live read-only database check on 2026-12-21 found 196 task rows and 553 event rows; the latest recorded task event was at 20:03 UTC. The task history is real, not empty.
 
 ## Target architecture
 
 1. **Orchestrator** — owns the workflow run, assigns one role at a time, validates each result, and applies the Reviewer gate.
 2. **Provider adapters** — a strict interface for each provider. Each adapter reports availability and executes only when configured. Provider selection must fail closed; never silently fall back to another provider.
-3. **Shared task ledger** — a Supabase task record for each agent assignment, including run ID, parent task ID, role, provider, model, status, attempt, input, output, safe error metadata, and timestamps.
+3. **Shared task ledger** — a Supabase task record for each agent assignment, including run ID, parent task ID, role, provider, model, status, attempt, input, output, safe error metadata, and timestamps. The deployed Staging dispatch function currently persists completed and failed four-role runs after the Worker returns.
 4. **Approval boundary** — external or potentially billable providers remain disabled until credentials are configured and the user approves the specific operation.
 5. **Observability** — append-only events for assignment, completion, failure, rejection, retry, and cancellation. Never store API secrets, raw bearer tokens, or unnecessary prompt data in diagnostic metadata.
 
@@ -28,7 +28,7 @@
 
 1. Add and test provider/task contracts without changing production services. **Foundation added on a feature branch.**
 2. Create the task ledger with ownership isolation. **Completed in Supabase; no existing tables or Auth settings were changed.**
-3. Connect the Edge Function to persist per-agent results and safe failure records. **Implemented on the feature branch; not deployed.** The Worker itself is not yet emitting real-time stage events, so successful tasks are recorded after the workflow returns.
+3. Connect the Edge Function to persist per-agent results and safe failure records. **Implemented and deployed to Staging.** The Worker itself is not yet emitting real-time stage events, so tasks are recorded after the workflow returns.
 4. Add provider adapters. Cloudflare is the only currently configured adapter; Claude and Manus stay disabled.
 5. Refactor the Worker to orchestrate per-role adapters, preserving the Reviewer approval gate and quota controls.
 6. Run unit, type, build, and security tests without making model calls.
