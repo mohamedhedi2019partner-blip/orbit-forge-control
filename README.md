@@ -39,6 +39,9 @@ A connected ChatGPT connector, a GitHub repository connection, or a hosting depl
 
 ## Guarded repository repair
 
+The guarded AI code-repair implementation is being added on an isolated feature branch. See [the setup and safety guide](docs/AI_CODE_REPAIR_SETUP.md) for the server-side GitHub token and GitHub Actions permission required to activate it.
+
+
 A draft PR adds a signed-in, read-only GitHub repository inspector to the Staging `/run` page. It reads repository metadata and the latest commit only; it cannot modify files or create branches.
 
 To enable this read-only feature, follow [the secure repository-inspector setup guide](docs/AGENT_REPOSITORY_INSPECTOR_SETUP.md). It requires a fine-grained GitHub token limited to this repository with Metadata: read and Contents: read, stored as a Supabase Edge Function secret named `GITHUB_TOKEN`.
