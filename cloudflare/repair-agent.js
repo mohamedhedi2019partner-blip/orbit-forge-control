@@ -117,13 +117,15 @@ export async function runRepositoryRepair(prompt, env) {
   const encodedRepo = REPOSITORY.split("/").map(encodeURIComponent).join("/");
   const branch = await githubRequest("/repos/" + encodedRepo + "/branches/" + encodeURIComponent(BASE_BRANCH), token);
   const baseSha = branch?.commit?.sha;
-  const baseTreeSha = branch?.commit?.commit?.tree?.sha;
-  if (typeof baseSha !== "string" || typeof baseTreeSha !== "string") throw new Error("github_base_branch_invalid");
+  if (typeof baseSha !== "string") throw new Error("github_base_branch_invalid");
+  const baseCommit = await githubRequest("/repos/" + encodedRepo + "/git/commits/" + baseSha, token);
+  const baseTreeSha = baseCommit?.tree?.sha;
+  if (typeof baseTreeSha !== "string") throw new Error("github_base_tree_invalid");
 
   const tree = await githubRequest("/repos/" + encodedRepo + "/git/trees/" + baseTreeSha + "?recursive=1", token);
   if (!Array.isArray(tree?.tree) || tree.truncated) throw new Error("github_tree_unavailable");
   const candidates = tree.tree
-    .filter((item) => item.type === "blob" && isRepairablePath(item.path))
+    .filter((item) => item.type === "blob" && (item.mode === "100644" || item.mode === "100755") && item.size <= MAX_FILE_CHARS && isRepairablePath(item.path))
     .map((item) => item.path)
     .slice(0, 250);
   if (!candidates.length) throw new Error("no_repairable_files");
