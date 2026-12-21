@@ -178,6 +178,8 @@ describe("Cloudflare Worker output validation", () => {
     expect(REVIEWER_INSTRUCTION).toContain("validates requested arithmetic deterministically");
     expect(REVIEWER_INSTRUCTION).toContain("Do not reject for stylistic preference");
     expect(REVIEWER_INSTRUCTION).toContain("concrete factual error");
+    expect(REVIEWER_INSTRUCTION).toContain("grammatical variation, a synonym, a natural paraphrase");
+    expect(REVIEWER_INSTRUCTION).toContain("organizes a person's day as a daily schedule");
     expect(REVIEWER_INSTRUCTION).toContain("REJECTED: followed by the specific unmet requirement");
     expect(isReviewApproved("ACCEPTED")).toBe(true);
     expect(isReviewApproved("ACCEPTED — arithmetic and all requested items checked")).toBe(false);
