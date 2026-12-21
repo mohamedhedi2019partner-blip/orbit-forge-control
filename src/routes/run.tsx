@@ -74,7 +74,6 @@ function RunPage() {
   const [inspectingRepository, setInspectingRepository] = useState(false);
   const [inspection, setInspection] = useState<RepositoryInspection | null>(null);
   const [inspectionError, setInspectionError] = useState("");
-  const [inspectionLoading, setInspectionLoading] = useState(false);
 
   useEffect(() => {
     let active = true;
