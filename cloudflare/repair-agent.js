@@ -95,14 +95,6 @@ function decodeGitHubContent(value) {
   return new TextDecoder().decode(bytes);
 }
 
-function encodeGitHubContent(value) {
-  const bytes = new TextEncoder().encode(value);
-  let binary = "";
-  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
-  }
-  return btoa(binary);
-}
 
 async function modelJson(env, system, user, maxTokens) {
   const result = await env.AI.run(env.REPAIR_MODEL || "@cf/google/gemma-4-26b-a4b-it", {
