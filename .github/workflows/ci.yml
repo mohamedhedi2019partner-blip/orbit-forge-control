@@ -45,3 +45,24 @@ jobs:
         run: deno check supabase/functions/orbit-forge-repository-inspector/index.ts
       - name: Type-check Staging Supabase Edge Function
         run: deno check supabase/functions/orbit-forge-dispatch-staging/index.ts
+
+  open-repair-pr:
+    needs: test-and-build
+    if: github.event_name == 'push' && startsWith(github.ref_name, 'agent/repair-')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Open a draft PR only after every CI check passes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REPAIR_BRANCH: ${{ github.ref_name }}
+        run: |
+          existing=$(gh pr list --head "$REPAIR_BRANCH" --json number --jq 'length')
+          if [ "$existing" -eq 0 ]; then
+            gh pr create --draft --base staging/worker46-preview-20261212 --head "$REPAIR_BRANCH" \
+              --title "fix: AI-assisted guarded repository repair" \
+              --body "Created by the guarded Cloudflare Workers AI repair agent. This draft PR is opened only after the full CI workflow passes. Review all changes before marking ready. Production is not deployed or merged automatically."
+          fi
