@@ -37,6 +37,8 @@ jobs:
         run: deno test supabase/functions/orbit-forge-dispatch/index_test.ts supabase/functions/orbit-forge-dispatch/agent_task_ledger_test.ts
       - name: Type-check production Supabase Edge Function
         run: deno check supabase/functions/orbit-forge-dispatch/index.ts
+      - name: Test shared HTTP and CORS helpers
+        run: deno test supabase/functions/_shared/http_test.ts
       - name: Test repository inspector helpers
         run: deno test supabase/functions/orbit-forge-repository-inspector/index_test.ts
       - name: Type-check repository inspector Edge Function
