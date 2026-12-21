@@ -31,6 +31,24 @@ type DispatchResponse = {
   details?: string;
 };
 
+type RepositoryInspection = {
+  repository: string;
+  repository_url: string;
+  default_branch: string;
+  visibility: "private" | "public";
+  latest_commit: { sha: string; message: string; author: string | null; committed_at: string };
+  access: "read_only";
+  inspected_at: string;
+};
+
+type InspectionResponse = {
+  success?: boolean;
+  inspection?: RepositoryInspection;
+  error?: string;
+  message?: string;
+  required_permissions?: string[];
+};
+
 const DISPATCH_URL = "https://ovgfbuvxzicivyvdjsxq.supabase.co/functions/v1/orbit-forge-dispatch-staging";
 
 export const Route = createFileRoute("/run")({
@@ -53,6 +71,10 @@ function RunPage() {
   const [ledgerSaveStatus, setLedgerSaveStatus] = useState<"saved" | "missing" | null>(null);
   const [error, setError] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
+  const [inspectingRepository, setInspectingRepository] = useState(false);
+  const [inspection, setInspection] = useState<RepositoryInspection | null>(null);
+  const [inspectionError, setInspectionError] = useState("");
+  const [inspectionLoading, setInspectionLoading] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -97,6 +119,36 @@ function RunPage() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "تعذّر بدء الدخول بواسطة Google.");
       setAuthBusy(false);
+    }
+  }
+
+  async function inspectRepository() {
+    if (!session || submitting || authBusy) return;
+    setInspectingRepository(true);
+    setInspectionError("");
+    setInspection(null);
+    try {
+      const response = await fetch("https://ovgfbuvxzicivyvdjsxq.supabase.co/functions/v1/orbit-forge-repository-inspector", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          apikey: supabase.supabaseKey,
+          Authorization: "Bearer " + session.access_token,
+        },
+        body: JSON.stringify({}),
+      });
+      const data = (await response.json()) as InspectionResponse;
+      if (!response.ok || data.success !== true || !data.inspection) {
+        const missingToken = data.error === "github_provider_not_configured";
+        throw new Error(missingToken
+          ? "فاحص GitHub مازال يستنّى رمز قراءة آمن على الخادم. ما تمّ حتى تغيير في المستودع."
+          : data.message || data.error || "تعذّر فحص المستودع.");
+      }
+      setInspection(data.inspection);
+    } catch (cause) {
+      setInspectionError(cause instanceof Error ? cause.message : "تعذّر فحص المستودع.");
+    } finally {
+      setInspectingRepository(false);
     }
   }
 
@@ -166,6 +218,29 @@ function RunPage() {
               {authBusy ? "يرجى الانتظار…" : "المتابعة بواسطة Google"}
             </button>
             <p className="text-center text-xs text-muted-foreground">الدخول عبر Google يستعمل البريد والاسم والصورة الأساسية فقط، ولا يطلب صلاحية قراءة Gmail.</p>
+          </div>
+        )}
+
+        {session && (
+          <div className="mb-5 rounded-lg border border-border p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold">فحص مستودع GitHub</h3>
+                <p className="mt-1 text-xs text-muted-foreground">قراءة فقط: معلومات المستودع وآخر commit. ما يبدّل حتى ملف.</p>
+              </div>
+              <button type="button" onClick={inspectRepository} disabled={inspectingRepository || submitting} className="min-h-10 rounded-lg border border-border px-4 text-sm font-semibold hover:bg-muted disabled:opacity-50">
+                {inspectingRepository ? "جارٍ الفحص…" : "افحص المستودع"}
+              </button>
+            </div>
+            {inspectionError && <p role="alert" className="mt-3 text-sm text-destructive">{inspectionError}</p>}
+            {inspection && (
+              <div className="mt-3 space-y-1 text-sm">
+                <p className="font-medium" dir="ltr">{inspection.repository}</p>
+                <p>الفرع الرئيسي: <strong dir="ltr">{inspection.default_branch}</strong> · الصلاحية: قراءة فقط</p>
+                <p className="break-words text-muted-foreground">{inspection.latest_commit.message}</p>
+                <p className="text-xs text-muted-foreground" dir="ltr">{inspection.latest_commit.sha.slice(0, 12)} · {new Date(inspection.inspected_at).toLocaleString()}</p>
+              </div>
+            )}
           </div>
         )}
 
