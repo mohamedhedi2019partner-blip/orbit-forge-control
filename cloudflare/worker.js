@@ -268,6 +268,7 @@ export default{async fetch(request,env,ctx){
   try{const id=ctx.exports.UsageCounter.idFromName("orbit-forge-daily-limits");await ctx.exports.UsageCounter.get(id).fetch("https://usage-counter/"+operation,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({operation,day,userId:user.id,token:reservation})});}catch(error){console.error("Usage reservation finalization failed",String(error?.message||error).slice(0,100));}
  };
  let retryCount=0;
+ let selfRepairAttempts=0;
  let failureAiDiagnostic=null;
  const runAgent=async(name,instruction,context,minChars=12)=>{
   let lastError;
@@ -318,7 +319,6 @@ export default{async fetch(request,env,ctx){
   let reviewer="";
   let reviewerStartedAt="";
   let reviewerCompletedAt="";
-  let selfRepairAttempts=0;
   for(let reviewAttempt=0;reviewAttempt<2;reviewAttempt++){
    failureStage="Reviewer";
    reviewerStartedAt=new Date().toISOString();
