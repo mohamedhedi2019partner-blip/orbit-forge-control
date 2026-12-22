@@ -319,6 +319,7 @@ export default{async fetch(request,env,ctx){
   let reviewer="";
   let reviewerStartedAt="";
   let reviewerCompletedAt="";
+  let selfRepairRecord=null;
   for(let reviewAttempt=0;reviewAttempt<2;reviewAttempt++){
    failureStage="Reviewer";
    reviewerStartedAt=new Date().toISOString();
@@ -337,10 +338,14 @@ export default{async fetch(request,env,ctx){
    }
    selfRepairAttempts++;
    failureStage="Self-Repair";
-   activeAgent={name:"Self-Repair",startedAt:new Date().toISOString(),result:"Reviewer/verifier issue detected; generating one corrected Specialist answer."};
+   const repairStartedAt=new Date().toISOString();
+   activeAgent={name:"Self-Repair",startedAt:repairStartedAt,result:"Reviewer/verifier issue detected; generating one corrected Specialist answer."};
    const repairContext=buildSelfRepairContext(prompt,planner,specialist,repairDecision.feedback);
    specialist=await runAgent("Specialist",SPECIALIST_INSTRUCTION+" SELF-REPAIR: Correct the specific issues reported by the reviewer. Do not defend the previous answer. Re-check the complete task and provide a corrected deliverable.",repairContext,3);
-   activeAgent.completedAt=new Date().toISOString();
+   const repairCompletedAt=new Date().toISOString();
+   selfRepairRecord={name:"Self-Repair",result:"Corrected the Specialist answer after "+repairDecision.reason+".",startedAt:repairStartedAt,completedAt:repairCompletedAt};
+   activeAgent.completedAt=repairCompletedAt;
+   activeAgent.result=selfRepairRecord.result;
    activeAgent=null;
   }
   const finalArithmeticFailure=getArithmeticFailure(specialist);
@@ -351,6 +356,7 @@ export default{async fetch(request,env,ctx){
    throw new Error("Reviewer rejected the Specialist answer after self-repair: "+String(reason).slice(0,180));
   }
   completedAgents.push({name:"Specialist",result:specialist,startedAt:specialistStartedAt,completedAt:new Date().toISOString()});
+  if(selfRepairRecord)completedAgents.push(selfRepairRecord);
   completedAgents.push({name:"Reviewer",result:reviewer,startedAt:reviewerStartedAt,completedAt:reviewerCompletedAt});
   activeAgent=null;
   failureStage="Coordinator";
