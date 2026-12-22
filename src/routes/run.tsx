@@ -31,7 +31,10 @@ type DispatchResponse = {
   details?: string;
 };
 
-const DISPATCH_URL = "https://ovgfbuvxzicivyvdjsxq.supabase.co/functions/v1/orbit-forge-dispatch-staging";
+const IS_STAGING_HOST = typeof window !== "undefined" && window.location.hostname === "orbit-forge-control-git-stag-a4a106-mohamedhedi2019partner-7493.vercel.app";
+const DISPATCH_URL = IS_STAGING_HOST
+  ? "https://ovgfbuvxzicivyvdjsxq.supabase.co/functions/v1/orbit-forge-dispatch-staging"
+  : "https://ovgfbuvxzicivyvdjsxq.supabase.co/functions/v1/orbit-forge-dispatch";
 
 export const Route = createFileRoute("/run")({
   head: () => ({
@@ -134,10 +137,12 @@ function RunPage() {
 
   return (
     <>
-      <div role="status" aria-label="Staging test environment" className="mb-4 rounded-xl border-2 border-amber-500 bg-amber-500/10 px-4 py-3 text-center">
-        <p className="text-sm font-extrabold tracking-wide text-amber-700 dark:text-amber-300">STAGING — TEST ONLY</p>
-        <p className="mt-1 text-xs font-medium text-amber-800 dark:text-amber-200">نسخة اختبار فقط — الوجهة: orbit-forge-dispatch-staging — لا تُرسل أي مهمة إلى الإنتاج.</p>
-      </div>
+      {IS_STAGING_HOST && (
+        <div role="status" aria-label="Staging test environment" className="mb-4 rounded-xl border-2 border-amber-500 bg-amber-500/10 px-4 py-3 text-center">
+          <p className="text-sm font-extrabold tracking-wide text-amber-700 dark:text-amber-300">STAGING — TEST ONLY</p>
+          <p className="mt-1 text-xs font-medium text-amber-800 dark:text-amber-200">نسخة اختبار فقط — الوجهة: orbit-forge-dispatch-staging — لا تُرسل أي مهمة إلى الإنتاج.</p>
+        </div>
+      )}
       <PageHeader title="فريق الذكاء الاصطناعي" fr="AI Team">
         أربعة أدوار تتعاون على نفس المهمة: التخطيط، الحل، المراجعة، ثم تنسيق النتيجة.
       </PageHeader>
