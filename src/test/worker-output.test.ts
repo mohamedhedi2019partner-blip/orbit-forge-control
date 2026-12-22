@@ -1,8 +1,95 @@
 import { describe, expect, it } from "vitest";
-// @ts-ignore Cloudflare Worker module is plain JavaScript.
-import { cleanText, extractText, getAiErrorDiagnostic, getWorkflowFailure, isReviewApproved, looksCorrupt, parseUsageCounter, UsageCounter, validateAgentOutput, buildAgentRunOptions, inspectResponseShape, REVIEWER_INSTRUCTION, SPECIALIST_INSTRUCTION } from "../../cloudflare/worker.js";
+import { cleanText, extractText, getAiErrorDiagnostic, getWorkflowFailure, getArithmeticFailure, isReviewApproved, isArithmeticOnlyRejection, looksCorrupt, parseUsageCounter, UsageCounter, validateAgentOutput, buildAgentRunOptions, inspectResponseShape, REVIEWER_INSTRUCTION, SPECIALIST_INSTRUCTION, maskArithmeticForReviewer, maskArithmeticClaimsForReviewer, buildReviewerTask, getRequestedSentenceCount, countSentences, getSentenceCountFailure, getAgentOutputTokenLimit, isSentenceCountOnlyRejection } from "../../cloudflare/worker.js";
 
 describe("Cloudflare Worker output validation", () => {
+  it("raises only a truncated Reviewer retry to the expanded token budget", () => {
+    expect(getAgentOutputTokenLimit(0, null)).toBe(1024);
+    expect(getAgentOutputTokenLimit(1, { reason: "empty_output" })).toBe(1024);
+    expect(getAgentOutputTokenLimit(1, { reason: "truncated_output" })).toBe(4096);
+  });
+
+
+  it("recognizes false sentence-count-only Reviewer rejections after deterministic validation", () => {
+    const verdict = "REJECTED: The explanation must be in exactly two sentences, but the provided answer contains three sentences.";
+    const answer = "17 في 23 يطلعولنا 391. نحسبوها هكّا: 17 في 20 يطلعولنا 340، و17 في 3 يطلعولنا 51، وكي نزيدوهم لبعضهم نلقاو 391.";
+    const prompt = "احسب 17 × 23 وفسّر النتيجة بالتونسي في جملتين";
+    expect(isSentenceCountOnlyRejection(verdict)).toBe(true);
+    expect(getSentenceCountFailure(answer, prompt)).toBe(null);
+    expect(isSentenceCountOnlyRejection("REJECTED: The answer is not in Tunisian Derja and contains three sentences.")).toBe(false);
+  });
+
+  it("detects explicit sentence-count requirements in Arabic and English", () => {
+    expect(getRequestedSentenceCount("فسّر النتيجة في جملتين")).toBe(2);
+    expect(getRequestedSentenceCount("Explain in exactly 3 sentences")).toBe(3);
+    expect(getRequestedSentenceCount("Explain the result clearly")).toBe(null);
+  });
+
+  it("counts sentences and flags an answer that exceeds the requested count", () => {
+    const prompt = "احسب 17 × 23 وفسّر النتيجة بالتونسي في جملتين";
+    expect(countSentences("17 × 23 تساوي 391. هاذي هي النتيجة. يعطيك الصحة.")).toBe(3);
+    expect(getSentenceCountFailure("17 × 23 تساوي 391. هاذي هي النتيجة.", prompt)).toBe(null);
+    expect(getSentenceCountFailure("17 × 23 تساوي 391. هاذي هي النتيجة. يعطيك الصحة.", prompt)).toMatchObject({
+      required: 2,
+      actual: 3,
+    });
+  });
+
+  it("redacts requested arithmetic before the Reviewer sees it", () => {
+    const task = maskArithmeticForReviewer("احسب 17 × 23", "احسب 17 × 23");
+    const answer = maskArithmeticForReviewer("17 × 23 يساوي 391", "احسب 17 × 23", true);
+    expect(task).not.toContain("17 × 23");
+    expect(answer).not.toContain("17 × 23");
+    expect(answer).not.toContain("391");
+    expect(answer).toContain("نتيجة حسابية متحقق منها");
+  });
+
+
+  it("passes the actual masked Specialist answer to the Reviewer", () => {
+    const task = maskArithmeticForReviewer("احسب 17 × 23", "احسب 17 × 23");
+    const answer = maskArithmeticClaimsForReviewer(maskArithmeticForReviewer("17 × 23 يساوي 391. هاذي النتيجة.", "احسب 17 × 23", true));
+    const reviewerInput = buildReviewerTask(task, answer);
+    expect(reviewerInput).toContain("Answer to review");
+    expect(reviewerInput).toContain("هاذي النتيجة.");
+    expect(reviewerInput).not.toContain("17 × 23");
+    expect(reviewerInput).not.toContain("391");
+  });
+
+  it("redacts symbolic arithmetic but preserves surrounding explanation for the language reviewer", () => {
+    const answer = "17 × 20 = 340 و17 × 3 = 51، والمجموع 391. هاذي هي النتيجة بالتونسي.";
+    const masked = maskArithmeticClaimsForReviewer(answer);
+    expect(masked).not.toContain("17 × 20");
+    expect(masked).not.toContain("340");
+    expect(masked).not.toContain("17 × 3");
+    expect(masked).toContain("[عملية حسابية]");
+    expect(masked).toContain("هاذي هي النتيجة بالتونسي.");
+  });
+
+  it("preserves Tunisian verbal calculation explanations while redacting their numbers", () => {
+    const answer = "17 في 23 يطلعولنا 391. نحسبوها هكّا: 17 في 20 يطلعولنا 340، و17 في 3 يطلعولنا 51، وكي نزيدوهم لبعضهم نلقاو 391.";
+    const masked = maskArithmeticClaimsForReviewer(answer);
+    expect(masked).toContain("نحسبوها هكّا:");
+    expect(masked).toContain("وكي نزيدوهم لبعضهم نلقاو");
+    expect(masked).toContain("[عملية حسابية]");
+    expect(masked).not.toContain("17");
+    expect(masked).not.toContain("20");
+    expect(masked).not.toContain("391");
+    expect(masked).not.toContain("340");
+    expect(masked).not.toContain("51");
+  });
+
+  it("checks arithmetic requested by the user even when the answer omits an equation", () => {
+    expect(getArithmeticFailure("17 × 23 تساوي 391. هاذي هي النتيجة.", "احسب 17 × 23، وفسّر النتيجة باللهجة التونسية في جملتين.")).toBe(null);
+  });
+
+  it("rejects an answer that omits or misstates the result of requested arithmetic", () => {
+    expect(getArithmeticFailure("النتيجة هي 392.", "احسب 17 × 23")).toMatchObject({
+      equation: "17 × 23", expected: 391, reported: null,
+    });
+    expect(getArithmeticFailure("17 × 23 = 392", "احسب 17 × 23")).toMatchObject({
+      equation: "17 × 23 = 392", expected: 391, reported: 392,
+    });
+  });
+
   it("extracts the documented response field", () => {
     expect(extractText({ response: "إجابة سليمة" })).toBe("إجابة سليمة");
   });
@@ -88,7 +175,7 @@ describe("Cloudflare Worker output validation", () => {
   });
 
   it("gives Reviewer an evidence-based rubric and preserves actionable rejection reasons", () => {
-    expect(REVIEWER_INSTRUCTION).toContain("Independently recalculate any arithmetic");
+    expect(REVIEWER_INSTRUCTION).toContain("validates requested arithmetic deterministically");
     expect(REVIEWER_INSTRUCTION).toContain("Do not reject for stylistic preference");
     expect(REVIEWER_INSTRUCTION).toContain("concrete factual error");
     expect(REVIEWER_INSTRUCTION).toContain("REJECTED: followed by the specific unmet requirement");
@@ -104,6 +191,12 @@ describe("Cloudflare Worker output validation", () => {
     expect(REVIEWER_INSTRUCTION).toContain("نرجو تأكيد الدفع");
     expect(REVIEWER_INSTRUCTION).toContain("exact phrase that is too formal");
     expect(REVIEWER_INSTRUCTION).toContain("natural everyday Tunisian phrasing");
+  });
+
+  it("does not let a false arithmetic-only rejection block Worker-verified math", () => {
+    expect(isArithmeticOnlyRejection("REJECTED: The arithmetic result is incorrect.")).toBe(true);
+    expect(isArithmeticOnlyRejection("REJECTED: The arithmetic result is incorrect and the answer is not in Tunisian Derja.")).toBe(false);
+    expect(isArithmeticOnlyRejection("REJECTED: The answer is incomplete.")).toBe(false);
   });
 
   it("accepts only an explicit reviewer approval", () => {
@@ -181,7 +274,7 @@ describe("Cloudflare Durable Object usage reservations", () => {
     let tail = Promise.resolve();
     const state = {
       storage: {
-        transaction: async (callback: (tx: any) => Promise<unknown>) => {
+        transaction: async <T>(callback: (tx: { get: (key: string) => Promise<unknown>; put: (key: string, value: unknown) => Promise<void>; delete: (key: string) => Promise<boolean> }) => Promise<T>): Promise<T> => {
           const previous = tail;
           let release!: () => void;
           tail = new Promise<void>((resolve) => { release = resolve; });
@@ -198,7 +291,7 @@ describe("Cloudflare Durable Object usage reservations", () => {
         },
       },
     };
-    return new UsageCounter(state as any);
+    return new UsageCounter(state, {});
   }
 
   async function send(counter: UsageCounter, body: Record<string, unknown>) {
@@ -207,7 +300,7 @@ describe("Cloudflare Durable Object usage reservations", () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }));
-    return await response.json() as Record<string, any>;
+    return await response.json() as Record<string, unknown>;
   }
 
   it("enforces global and per-user limits under concurrent reservations", async () => {

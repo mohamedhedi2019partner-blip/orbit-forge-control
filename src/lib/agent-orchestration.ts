@@ -83,7 +83,7 @@ export const PROVIDER_AVAILABILITY: Record<AgentProvider, ProviderAvailability> 
     enabled: true,
     configured: true,
     requiresExplicitApproval: false,
-    note: "Current verified provider. The four workflow roles still share one model.",
+    note: "Current available provider. The four workflow roles share one model; the latest Staging release still awaits an end-to-end check.",
   },
   claude: {
     id: "claude",
@@ -168,6 +168,6 @@ export function createDefaultAgentAssignments(): AgentAssignment[] {
   return AGENT_ROLES.map((role) => ({
     role,
     provider: "cloudflare_workers_ai",
-    model: "@cf/zai-org/glm-4.7-flash",
+    model: null,
   }));
 }

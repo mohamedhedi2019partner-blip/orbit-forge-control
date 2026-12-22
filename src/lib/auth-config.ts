@@ -1,6 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 
-/** Sign-in remains unavailable until the configured Supabase project is tested. */
+/** Presence of public Supabase values does not confirm that Google OAuth is enabled or working. */
 export type AuthConfigStatus = "not_configured" | "configured";
 
 export interface AuthConfigValues {

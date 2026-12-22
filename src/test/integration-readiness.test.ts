@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { getIntegrationSummary, getStatus, integrations } from "../lib/hub-data";
 
 describe("integration readiness labels", () => {
-  it("marks the tested Cloudflare AI workflow as verified", () => {
-    expect(getStatus("cloudflare-ai")).toBe("verified");
+  it("marks the current Cloudflare AI workflow as configured until the latest Staging end-to-end test", () => {
+    expect(getStatus("cloudflare-ai")).toBe("configured");
   });
 
   it("marks Supabase as configured without claiming every feature is verified", () => {

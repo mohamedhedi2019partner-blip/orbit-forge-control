@@ -12,7 +12,7 @@ async function loadWorkerUtilities() {
     .replace(/^export /gm, "");
   const load = new Function(
     helpers +
-      "\nreturn { extractText, cleanText, parseUsageCounter, isReviewApproved, findArithmeticErrors, getArithmeticFailure, getCorruptionReason, validateAgentOutput, buildAgentRunOptions, getAgentOutputTokenLimit, MAX_OUTPUT_TOKENS, RETRY_OUTPUT_TOKENS };",
+      "\nreturn { extractText, cleanText, parseUsageCounter, isReviewApproved, isArithmeticOnlyRejection, isUnrequestedDialectOnlyRejection, isFalseDialectPositiveRejection, isSentenceCountOnlyRejection, findArithmeticErrors, getArithmeticFailure, getCorruptionReason, validateAgentOutput, buildAgentRunOptions, getAgentOutputTokenLimit, getRequestedSentenceCount, countSentences, getSentenceCountFailure, getRequestedLanguage, getLanguageFailure, maskArithmeticForReviewer, maskSentenceCountRequirementForReviewer, buildReviewerTask, MAX_OUTPUT_TOKENS, RETRY_OUTPUT_TOKENS };",
   );
   return load();
 }
@@ -120,6 +120,85 @@ describe("deployed Worker pure helpers", () => {
     expect(validateAgentOutput({ response: "" }).valid).toBe(false);
   });
 
+  it("parses and enforces exact requested sentence counts", async () => {
+    const { getRequestedSentenceCount, countSentences, getSentenceCountFailure } = await loadWorkerUtilities();
+    expect(getRequestedSentenceCount("Explain in exactly 2 sentences")).toBe(2);
+    expect(getRequestedSentenceCount("فسّرها في جملتين")).toBe(2);
+    expect(countSentences("الأولى صحيحة. الثانية صحيحة!")).toBe(2);
+    expect(getSentenceCountFailure("الأولى صحيحة. الثانية صحيحة!", "أجب في جملتين")).toBeNull();
+    expect(getSentenceCountFailure("الأولى صحيحة. الثانية صحيحة. الثالثة.", "أجب في جملتين")).toMatchObject({ required: 2, actual: 3 });
+  });
+
+  it("masks verified arithmetic results before punctuation without corrupting decimals", async () => {
+    const { maskArithmeticForReviewer } = await loadWorkerUtilities();
+    expect(maskArithmeticForReviewer("17 × 23 يساوي 391. هاذي النتيجة.", "احسب 17 × 23", true)).not.toContain("391");
+    expect(maskArithmeticForReviewer("17 × 23 يساوي 391.0.", "احسب 17 × 23", true)).toContain("391.0");
+  });
+
+  it("redacts sentence-count constraints before reviewer evaluation", async () => {
+    const { maskSentenceCountRequirementForReviewer, buildReviewerTask } = await loadWorkerUtilities();
+    const masked = maskSentenceCountRequirementForReviewer("Answer in exactly 2 sentences and explain the result");
+    expect(masked).toContain("[sentence count checked automatically]");
+    const reviewTask = buildReviewerTask(masked, "A correct answer.");
+    expect(reviewTask).toContain("Do not infer that an explanation is missing because its numbers are redacted.");
+  });
+
+  it("recognizes a sentence-count-only Reviewer rejection only when Worker validation passed", async () => {
+    const { isSentenceCountOnlyRejection, getSentenceCountFailure } = await loadWorkerUtilities();
+    const verdict = "REJECTED: The explanation must be in exactly two sentences, but the provided answer contains three sentences.";
+    const answer = "17 في 23 يطلعولنا 391. نحسبوها هكّا: 17 في 20 يطلعولنا 340، و17 في 3 يطلعولنا 51، وكي نزيدوهم لبعضهم نلقاو 391.";
+    const prompt = "احسب 17 × 23 وفسّر النتيجة بالتونسي في جملتين";
+    expect(isSentenceCountOnlyRejection(verdict)).toBe(true);
+    expect(getSentenceCountFailure(answer, prompt)).toBe(null);
+    expect(getSentenceCountFailure(answer + " يعطيك الصحة.", prompt)).not.toBe(null);
+    expect(isSentenceCountOnlyRejection("REJECTED: The answer is not in Tunisian Derja and contains three sentences.")).toBe(false);
+    expect(isSentenceCountOnlyRejection("REJECTED: The arithmetic is incorrect; the answer contains three sentences.")).toBe(false);
+  });
+
+  it("does not treat natural Tunisian wording or numbered-list formatting as formal Arabic", async () => {
+    const { isFalseDialectPositiveRejection } = await loadWorkerUtilities();
+    const prompt = "احسب 17 × 23 وفسّر النتيجة بالتونسي";
+    const answer = "نفسّر الحساب هكّا: 17 في 20 يطلعولنا 340، و17 في 3 يطلعولنا 51، وكي نزيدوهم لبعضهم نلقاو 391.";
+    const falsePositive = "REJECTED: The phrase 'نفسّر الحساب هكّا' and the numbered list are formal.";
+    expect(isFalseDialectPositiveRejection(falsePositive, prompt, answer)).toBe(true);
+    expect(isFalseDialectPositiveRejection("REJECTED: The answer is factually wrong and lacks Tunisian dialect; the phrase 'نفسّر الحساب هكّا' is formal.", prompt, answer)).toBe(false);
+    expect(isFalseDialectPositiveRejection(falsePositive, "احسب 17 × 23", answer)).toBe(false);
+    expect(isFalseDialectPositiveRejection(falsePositive, prompt, "إليك شرح العملية الحسابية بالتفصيل.")).toBe(false);
+  });
+
+  it("recognizes arithmetic-only rejection when the reviewer positively mentions dialect", async () => {
+    const { isArithmeticOnlyRejection } = await loadWorkerUtilities();
+    expect(isArithmeticOnlyRejection("REJECTED: The arithmetic calculation is incorrect. The explanation uses natural Tunisian Arabic (Derja) appropriately.")).toBe(true);
+    expect(isArithmeticOnlyRejection("REJECTED: arithmetic result is incorrect")).toBe(true);
+    expect(isArithmeticOnlyRejection("REJECTED: The arithmetic is wrong and the answer is not in Tunisian Derja.")).toBe(false);
+    expect(isArithmeticOnlyRejection("REJECTED: arithmetic result is incorrect; a requested item is missing.")).toBe(false);
+    expect(isArithmeticOnlyRejection("REJECTED: the answer must contain exactly 2 sentences")).toBe(false);
+  });
+
+  it("does not enforce Tunisian Derja unless the user explicitly requests it", async () => {
+    const { isUnrequestedDialectOnlyRejection } = await loadWorkerUtilities();
+    const verdict = "REJECTED: The explanation is in formal Modern Standard Arabic and lacks natural Tunisian Derja grammar and vocabulary.";
+    expect(isUnrequestedDialectOnlyRejection(verdict, "احسب 17 × 23، وفسّر النتيجة باختصار")).toBe(true);
+    expect(isUnrequestedDialectOnlyRejection(verdict, "احسب 17 × 23 وفسّر بالتونسي")).toBe(false);
+    expect(isUnrequestedDialectOnlyRejection("REJECTED: The answer lacks Tunisian Derja and omits a requested item.", "احسب 17 × 23")).toBe(false);
+    expect(isUnrequestedDialectOnlyRejection("REJECTED: The answer is factually wrong and not in Tunisian Derja.", "احسب 17 × 23")).toBe(false);
+  });
+
+  it("detects explicit French requests and rejects Arabic-script answers before review", async () => {
+    const { getRequestedLanguage, getLanguageFailure } = await loadWorkerUtilities();
+    const prompt = "Rédige en français trois conseils simples pour économiser l’eau à la maison.";
+    expect(getRequestedLanguage(prompt)).toBe("French");
+    expect(getLanguageFailure("إليك ثلاث نصائح بسيطة لتوفير الماء في المنزل.", prompt)).toMatchObject({ requested: "French" });
+    expect(getLanguageFailure("Fermez le robinet pendant le brossage des dents. Réparez les fuites rapidement.", prompt)).toBeNull();
+    expect(getLanguageFailure("احسب 17 × 23 وفسّر النتيجة", "احسب 17 × 23 وفسّر النتيجة")).toBeNull();
+  });
+
+  it("does not mistake an ordinary French task without a language instruction for an explicit French constraint", async () => {
+    const { getRequestedLanguage, getLanguageFailure } = await loadWorkerUtilities();
+    expect(getRequestedLanguage("Quels sont les avantages de l’eau potable ?")).toBeNull();
+    expect(getLanguageFailure("هذه إجابة بالعربية.", "Quels sont les avantages de l’eau potable ?")).toBeNull();
+  });
+
   it("keeps the default model call within the configured output limit", async () => {
     const { buildAgentRunOptions } = await loadWorkerUtilities();
     const options = buildAgentRunOptions([{ role: "user", content: "test" }]);
@@ -130,16 +209,16 @@ describe("deployed Worker pure helpers", () => {
   it("reports the default and maximum retry token ceilings separately", async () => {
     const { MAX_OUTPUT_TOKENS, RETRY_OUTPUT_TOKENS } = await loadWorkerUtilities();
     expect(MAX_OUTPUT_TOKENS).toBe(1024);
-    expect(RETRY_OUTPUT_TOKENS).toBe(2048);
+    expect(RETRY_OUTPUT_TOKENS).toBe(4096);
   });
 
   it("uses a larger retry budget only after a truncated response", async () => {
     const { buildAgentRunOptions, getAgentOutputTokenLimit } = await loadWorkerUtilities();
     expect(getAgentOutputTokenLimit(0, null)).toBe(1024);
     expect(getAgentOutputTokenLimit(1, { reason: "empty_output" })).toBe(1024);
-    expect(getAgentOutputTokenLimit(1, { reason: "truncated_output" })).toBe(2048);
-    const retry = buildAgentRunOptions([{ role: "user", content: "test" }], 0.35, 2048);
-    expect(retry.max_completion_tokens).toBe(2048);
+    expect(getAgentOutputTokenLimit(1, { reason: "truncated_output" })).toBe(4096);
+    const retry = buildAgentRunOptions([{ role: "user", content: "test" }], 0.35, 4096);
+    expect(retry.max_completion_tokens).toBe(4096);
   });
 
   it("rejects apparently non-empty output when the provider reports token truncation", async () => {
