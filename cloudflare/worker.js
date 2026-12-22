@@ -1,9 +1,11 @@
 import { DurableObject } from "cloudflare:workers";
+import { runRepositoryRepair } from "./repair-agent.js";
 const MODEL="@cf/google/gemma-4-26b-a4b-it";
 const DAILY_TASK_LIMIT=20,DAILY_USER_TASK_LIMIT=10,MAX_PROMPT_CHARS=3000,MAX_OUTPUT_TOKENS=1024,RETRY_OUTPUT_TOKENS=4096;
 const ALLOWED_ORIGINS=new Set(["https://orbit-forge-control.vercel.app","https://orbit-forge-control-git-stag-a4a106-mohamedhedi2019partner-7493.vercel.app",  "https://orbit-forge-control-hgewt50bo-mohamedhedi2019partner-7493.vercel.app",
-"https://orbit-forge-control-qnfx267te-mohamedhedi2019partner-7493.vercel.app","https://orbit-forge-control-git-main-mohamedhedi2019partner-7493.vercel.app","https://id-preview--4cd48d14-ed04-4cac-adb0-92a19a3ad6f7.lovable.app"]);
-function json(data,status=200,origin=""){const headers={"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Vary":"Origin"};if(origin&&ALLOWED_ORIGINS.has(origin)){headers["Access-Control-Allow-Origin"]=origin;headers["Access-Control-Allow-Methods"]="POST, OPTIONS, GET";headers["Access-Control-Allow-Headers"]="Content-Type, Authorization";}return new Response(JSON.stringify(data),{status,headers});}
+"https://orbit-forge-control-qnfx267te-mohamedhedi2019partner-7493.vercel.app","https://orbit-forge-control-git-main-mohamedhedi2019partner-7493.vercel.app","https://orbit-forge-control-9lz38euvn-mohamedhedi2019partner-7493.vercel.app","https://id-preview--4cd48d14-ed04-4cac-adb0-92a19a3ad6f7.lovable.app"]);
+function isAllowedOrigin(origin){return ALLOWED_ORIGINS.has(origin)||/^https:\/\/orbit-forge-control-[a-z0-9-]+-mohamedhedi2019partner-7493\.vercel\.app$/i.test(origin||"");}
+function json(data,status=200,origin=""){const headers={"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Vary":"Origin"};if(origin&&isAllowedOrigin(origin)){headers["Access-Control-Allow-Origin"]=origin;headers["Access-Control-Allow-Methods"]="POST, OPTIONS, GET";headers["Access-Control-Allow-Headers"]="Content-Type, Authorization";}return new Response(JSON.stringify(data),{status,headers});}
 export function extractText(value,depth=0){
  if(depth>12||value==null)return "";
  if(typeof value==="string"){
@@ -66,7 +68,7 @@ export function getWorkflowFailure(error,stage,aiDiagnostic){
  return {failureStage:stage,detail,...(aiDiagnostic?{aiDiagnostic}:{})};
 }
 export const SPECIALIST_INSTRUCTION = "Complete the user's task directly and satisfy every explicit deliverable. If the user requests a specific language, dialect, or tone, use that exact variety throughout the requested deliverable. When Tunisian Arabic is requested, write natural everyday Tunisian dialect (Derja), not Modern Standard Arabic or formal pan-Arabic. Prefer genuinely Tunisian wording and sentence structure; for example, use natural forms such as \"نأكدولك طلبك\" and \"المجموع الكل\" where appropriate. Do not merely add a Tunisian greeting to an otherwise formal Arabic message. Keep calculations and factual details precise. Preserve every explicit format constraint, including an exact requested number of sentences. Do not describe your plan or role.";
-export const REVIEWER_INSTRUCTION = "Evaluate every explicit deliverable in the original task against the Specialist answer. Do not independently override arithmetic: the Worker validates requested arithmetic deterministically. Check that each requested item is present, factually correct apart from arithmetic already validated by the Worker, and uses the requested language or tone. When the user explicitly requests Tunisian Arabic (Derja), perform a separate dialect-compliance check on the actual customer-facing message, not just its greeting: assess the sentence structure, vocabulary, and register throughout. Reject a message that is mainly Modern Standard Arabic or formal pan-Arabic even if it contains one Tunisian word or greeting. Treat formal constructions such as \"نرجو تأكيد الدفع\", \"يرجى التأكيد\", and \"نرجو منكم\" as evidence of formal register when used as the message's ordinary wording; do not reject solely for one word if the full message is clearly natural Derja. The phrases «نفسّر الحساب هكّا» and «نحسبوها هكّا» are natural Tunisian Derja, not formal Arabic. A numbered list is formatting only and is never evidence that the language is formal. Do not cite either phrase or list numbering as proof of dialect failure. If the message is not natural Tunisian Derja, return REJECTED: followed by the exact phrase that is too formal and a brief explanation. Prefer natural everyday Tunisian phrasing, for example \"عسلامة، نأكدولك طلبك... والمجموع الكل 56 دينار. كان كل شي صحيح، أكّدلي باش نثبتولك الطلب. يعطيك الصحة!\". ACCEPT only when all explicit requirements are materially satisfied. Do not reject for stylistic preference, for details the user did not provide, or merely because the answer explains its calculation. REJECT only when you can identify a concrete factual error or a clearly missing explicit requirement. Return exactly ACCEPTED if all checks pass; otherwise return REJECTED: followed by the specific unmet requirement and brief evidence. Do not invent requirements or missing facts.";
+export const REVIEWER_INSTRUCTION = "Evaluate every explicit deliverable in the original task against the Specialist answer. Do not independently override arithmetic: the Worker validates requested arithmetic deterministically. Check that each requested item is present, factually correct apart from arithmetic already validated by the Worker, and uses the requested language or tone. When the user explicitly requests Tunisian Arabic (Derja), perform a separate dialect-compliance check on the actual customer-facing message, not just its greeting: assess the sentence structure, vocabulary, and register throughout. Reject a message that is mainly Modern Standard Arabic or formal pan-Arabic even if it contains one Tunisian word or greeting. Treat formal constructions such as \"نرجو تأكيد الدفع\", \"يرجى التأكيد\", and \"نرجو منكم\" as evidence of formal register when used as the message's ordinary wording; do not reject solely for one word if the full message is clearly natural Derja. The phrases «نفسّر الحساب هكّا» and «نحسبوها هكّا» are natural Tunisian Derja, not formal Arabic. A numbered list is formatting only and is never evidence that the language is formal. Do not cite either phrase or list numbering as proof of dialect failure. If the message is not natural Tunisian Derja, return REJECTED: followed by the exact phrase that is too formal and a brief explanation. Prefer natural everyday Tunisian phrasing, for example \"عسلامة، نأكدولك طلبك... والمجموع الكل 56 دينار. كان كل شي صحيح، أكّدلي باش نثبتولك الطلب. يعطيك الصحة!\". ACCEPT only when all explicit requirements are materially satisfied. When a task requests an exact number of points, bullets, or tips, count the actual numbered or bulleted entries; do not split one entry into multiple tips merely because its sentence contains a supporting detail or a compound phrase. Do not require every point to contain only one clause unless the user explicitly says so. Arithmetic correctness is checked by the Worker; never invent or report an arithmetic error based on a calculation already validated by the Worker. Do not reject for stylistic preference, for details the user did not provide, or merely because the answer explains its calculation. Do not label an answer a different topic solely because it uses a grammatical variation, a synonym, a natural paraphrase, or a closely related wording; judge whether the actual requested outcome is materially delivered. For example, an answer that organizes a person's day as a daily schedule does address a request to organize their day; do not misread this as a request for a discussion about the day. If wording is ambiguous but the answer plausibly fulfills the request, accept it rather than inventing a narrower interpretation. REJECT only when you can identify a concrete factual error or a clearly missing explicit requirement. Return exactly ACCEPTED if all checks pass; otherwise return REJECTED: followed by the specific unmet requirement and brief evidence. Do not invent requirements or missing facts.";
 function evaluateArithmeticExpression(source){
  let input=String(source||"").replace(/\$\$?/g,"").replace(/\\+\(/g,"").replace(/\\+\)/g,"").replace(/\\+times\b/gi,"×").replace(/\\+div\b/gi,"÷").replace(/\\+cdot\b/gi,"×").replace(/\btimes\b/gi,"×").replace(/imes/gi,"×").replace(/[²³]/g,ch=>ch==="²"?"^2":"^3").replace(/\s+/g,"");
  if(!input)return null;
@@ -349,15 +351,53 @@ export class UsageCounter extends DurableObject {
 }
 export default{async fetch(request,env,ctx){
  const url=new URL(request.url),origin=request.headers.get("Origin")||"";
- if(request.method==="OPTIONS"){if(!ALLOWED_ORIGINS.has(origin))return new Response(null,{status:403});return new Response(null,{status:204,headers:{"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Methods":"POST, OPTIONS, GET","Access-Control-Allow-Headers":"Content-Type, Authorization","Access-Control-Max-Age":"86400","Vary":"Origin"}});}
- if(origin&&!ALLOWED_ORIGINS.has(origin))return json({error:"Origin not allowed"},403,origin);
+ if(request.method==="OPTIONS"){if(!isAllowedOrigin(origin))return new Response(null,{status:403});return new Response(null,{status:204,headers:{"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Methods":"POST, OPTIONS, GET","Access-Control-Allow-Headers":"Content-Type, Authorization","Access-Control-Max-Age":"86400","Vary":"Origin"}});}
+ if(origin&&!isAllowedOrigin(origin))return json({error:"Origin not allowed"},403,origin);
  if(url.pathname==="/health"&&request.method==="GET")return json({status:"ready",engine:"Cloudflare Workers AI",model:MODEL,agents:["planner","specialist","reviewer","coordinator"],dailyTaskLimit:DAILY_TASK_LIMIT,dailyUserTaskLimit:DAILY_USER_TASK_LIMIT,defaultOutputTokensPerAgent:MAX_OUTPUT_TOKENS,maxOutputTokensPerAgent:RETRY_OUTPUT_TOKENS,paidProvidersEnabled:false},200,origin);
- if(url.pathname!=="/run"||request.method!=="POST")return json({error:"Not found"},404,origin);
+ if((url.pathname!=="/run"&&url.pathname!=="/repair")||request.method!=="POST")return json({error:"Not found"},404,origin);
  const authorization=request.headers.get("Authorization")||"";
  if(!authorization.startsWith("Bearer "))return json({error:"A signed-in Supabase session is required."},401,origin);
  const authResponse=await fetch(env.SUPABASE_URL+"/auth/v1/user",{headers:{"apikey":env.SUPABASE_ANON_KEY,"Authorization":authorization}});
  if(!authResponse.ok)return json({error:"Session expired or invalid. Sign in again."},401,origin);
  const user=await authResponse.json();if(!user?.id)return json({error:"Unable to verify account."},401,origin);
+ if(url.pathname==="/repair"){
+  if(!env.GITHUB_REPAIR_TOKEN)return json({error:"github_repair_not_configured",message:"إصلاح الكود الآلي مازال يستنّى رمز GitHub آمن على الخادم."},503,origin);
+  const repairLength=Number(request.headers.get("Content-Length")||"0");
+  if(Number.isFinite(repairLength)&&repairLength>12000)return json({error:"Request body is too large."},413,origin);
+  let repairBody;try{repairBody=await request.json();}catch{return json({error:"Invalid JSON body."},400,origin);}
+  const repairPrompt=typeof repairBody?.prompt==="string"?repairBody.prompt.trim():"";
+  if(!repairPrompt||repairPrompt.length>MAX_PROMPT_CHARS)return json({error:"Task must contain 1 to "+MAX_PROMPT_CHARS+" characters."},400,origin);
+  if(!ctx?.exports?.UsageCounter)return json({error:"Usage protection is not configured."},503,origin);
+  const repairDay=new Date().toISOString().slice(0,10);
+  let repairReservation;
+  try{
+   const counterId=ctx.exports.UsageCounter.idFromName("orbit-forge-daily-limits");
+   const counter=ctx.exports.UsageCounter.get(counterId);
+   const reserved=await counter.fetch("https://usage-counter/reserve",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({operation:"reserve",day:repairDay,userId:user.id,globalLimit:DAILY_TASK_LIMIT,userLimit:DAILY_USER_TASK_LIMIT})});
+   const reservation=await reserved.json();
+   if(!reserved.ok||typeof reservation?.allowed!=="boolean")return json({error:"Usage protection is temporarily unavailable."},503,origin);
+   if(!reservation.allowed)return json({error:"The daily task limit has been reached.",limitType:reservation.limitType},429,origin);
+   repairReservation=reservation.token;
+  }catch{return json({error:"Usage protection is temporarily unavailable."},503,origin);}
+  const finalizeRepairReservation=async(operation)=>{
+   if(!repairReservation)return;
+   try{
+    const counterId=ctx.exports.UsageCounter.idFromName("orbit-forge-daily-limits");
+    await ctx.exports.UsageCounter.get(counterId).fetch("https://usage-counter/"+operation,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({operation,day:repairDay,userId:user.id,token:repairReservation})});
+   }catch{}
+  };
+  try{
+   const repairResult=await runRepositoryRepair(repairPrompt,env);
+   await finalizeRepairReservation("commit");
+   return json(repairResult,200,origin);
+  }catch(error){
+   await finalizeRepairReservation("release");
+   const message=String(error?.message||"repair_failed").slice(0,180);
+   const status=message==="github_repair_not_configured"?503:message.startsWith("github_http_")?502:422;
+   console.error("Guarded repository repair failed",{userId:user.id,error:message});
+   return json({success:false,error:message,message:"لم يتم تغيير الفرع الرئيسي أو الإنتاج. راجع سبب فشل الإصلاح."},status,origin);
+  }
+ }
  const contentLength=Number(request.headers.get("Content-Length")||"0");
  if(Number.isFinite(contentLength)&&contentLength>12000)return json({error:"Request body is too large."},413,origin);
  let body;try{body=await request.json();}catch{return json({error:"Invalid JSON body."},400,origin);}

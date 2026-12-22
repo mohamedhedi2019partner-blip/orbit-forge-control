@@ -31,6 +31,26 @@ type DispatchResponse = {
   details?: string;
 };
 
+type RepositoryInspection = {
+  repository: string;
+  repository_url: string;
+  default_branch: string;
+  visibility: "private" | "public";
+  latest_commit: { sha: string; message: string; author: string | null; committed_at: string };
+  access: "read_only";
+  inspected_at: string;
+};
+
+type RepairResponse = { success?: boolean; branch?: string; commit?: string; changed_files?: string[]; pull_request?: string; error?: string; message?: string };
+
+type InspectionResponse = {
+  success?: boolean;
+  inspection?: RepositoryInspection;
+  error?: string;
+  message?: string;
+  required_permissions?: string[];
+};
+
 const DISPATCH_URL = "https://ovgfbuvxzicivyvdjsxq.supabase.co/functions/v1/orbit-forge-dispatch-staging";
 
 export const Route = createFileRoute("/run")({
@@ -53,6 +73,12 @@ function RunPage() {
   const [ledgerSaveStatus, setLedgerSaveStatus] = useState<"saved" | "missing" | null>(null);
   const [error, setError] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
+  const [inspectingRepository, setInspectingRepository] = useState(false);
+  const [inspection, setInspection] = useState<RepositoryInspection | null>(null);
+  const [inspectionError, setInspectionError] = useState("");
+  const [repairing, setRepairing] = useState(false);
+  const [repairResult, setRepairResult] = useState<RepairResponse | null>(null);
+  const [repairError, setRepairError] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -97,6 +123,62 @@ function RunPage() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "تعذّر بدء الدخول بواسطة Google.");
       setAuthBusy(false);
+    }
+  }
+
+  async function inspectRepository() {
+    if (!session || submitting || authBusy) return;
+    setInspectingRepository(true);
+    setInspectionError("");
+    setInspection(null);
+    try {
+      const response = await fetch("https://ovgfbuvxzicivyvdjsxq.supabase.co/functions/v1/orbit-forge-repository-inspector", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          apikey: supabase.supabaseKey,
+          Authorization: "Bearer " + session.access_token,
+        },
+        body: JSON.stringify({}),
+      });
+      const data = (await response.json()) as InspectionResponse;
+      if (!response.ok || data.success !== true || !data.inspection) {
+        const missingToken = data.error === "github_provider_not_configured";
+        throw new Error(missingToken
+          ? "فاحص GitHub مازال يستنّى رمز قراءة آمن على الخادم. ما تمّ حتى تغيير في المستودع."
+          : data.message || data.error || "تعذّر فحص المستودع.");
+      }
+      setInspection(data.inspection);
+    } catch (cause) {
+      setInspectionError(cause instanceof Error ? cause.message : "تعذّر فحص المستودع.");
+    } finally {
+      setInspectingRepository(false);
+    }
+  }
+
+  async function repairRepository() {
+    if (!session || !prompt.trim() || repairing || submitting) return;
+    setRepairing(true);
+    setRepairError("");
+    setRepairResult(null);
+    try {
+      const response = await fetch("https://orbit-forge-ai-staging-20261212.mohamedhedi2019partner.workers.dev/repair", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + session.access_token,
+        },
+        body: JSON.stringify({ prompt: prompt.trim() }),
+      });
+      const data = (await response.json()) as RepairResponse;
+      if (!response.ok || data.success !== true) {
+        throw new Error(data.message || data.error || "تعذّر إصلاح الكود.");
+      }
+      setRepairResult(data);
+    } catch (cause) {
+      setRepairError(cause instanceof Error ? cause.message : "تعذّر تشغيل إصلاح الكود.");
+    } finally {
+      setRepairing(false);
     }
   }
 
@@ -170,6 +252,29 @@ function RunPage() {
         )}
 
         {session && (
+          <div className="mb-5 rounded-lg border border-border p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold">فحص مستودع GitHub</h3>
+                <p className="mt-1 text-xs text-muted-foreground">قراءة فقط: معلومات المستودع وآخر commit. ما يبدّل حتى ملف.</p>
+              </div>
+              <button type="button" onClick={inspectRepository} disabled={inspectingRepository || submitting} className="min-h-10 rounded-lg border border-border px-4 text-sm font-semibold hover:bg-muted disabled:opacity-50">
+                {inspectingRepository ? "جارٍ الفحص…" : "افحص المستودع"}
+              </button>
+            </div>
+            {inspectionError && <p role="alert" className="mt-3 text-sm text-destructive">{inspectionError}</p>}
+            {inspection && (
+              <div className="mt-3 space-y-1 text-sm">
+                <p className="font-medium" dir="ltr">{inspection.repository}</p>
+                <p>الفرع الرئيسي: <strong dir="ltr">{inspection.default_branch}</strong> · الصلاحية: قراءة فقط</p>
+                <p className="break-words text-muted-foreground">{inspection.latest_commit.message}</p>
+                <p className="text-xs text-muted-foreground" dir="ltr">{inspection.latest_commit.sha.slice(0, 12)} · {new Date(inspection.inspected_at).toLocaleString()}</p>
+              </div>
+            )}
+          </div>
+        )}
+
+        {session && (
           <form onSubmit={submitTask} className="space-y-3">
             <label htmlFor="task-prompt" className="block text-sm font-medium">شنوّة تحب الفريق يعمل؟</label>
             <textarea
@@ -187,6 +292,9 @@ function RunPage() {
               <button type="submit" disabled={!prompt.trim() || submitting} className="min-h-11 rounded-lg bg-primary px-5 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">
                 {submitting ? "الفريق يخدم…" : "شغّل الفريق"}
               </button>
+              <button type="button" onClick={repairRepository} disabled={!prompt.trim() || repairing || submitting} className="min-h-11 rounded-lg border border-primary px-5 text-sm font-semibold text-primary disabled:cursor-not-allowed disabled:opacity-50">
+                {repairing ? "الذكاء يصلّح الكود…" : "اصلح الكود"}
+              </button>
             </div>
           </form>
         )}
@@ -196,6 +304,15 @@ function RunPage() {
         <p role="alert" className="mt-4 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
           {error}
         </p>
+      )}
+      {repairError && <p role="alert" className="mt-4 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{repairError}</p>}
+      {repairResult && (
+        <section role="status" className="mt-4 rounded-xl border border-border bg-card p-4">
+          <h2 className="font-semibold">فرع الإصلاح الآلي جاهز</h2>
+          <p className="mt-2 text-sm">الملفات: {repairResult.changed_files?.join("، ")}</p>
+          <p className="mt-1 text-sm">الذكاء والمراجع وافقوا على التعديل. GitHub Actions يفتح PR تجريبي فقط بعد نجاح الاختبارات الكل.</p>
+          <p className="mt-2 break-all text-xs text-muted-foreground" dir="ltr">{repairResult.branch}</p>
+        </section>
       )}
 
       {ledgerSaveStatus === "saved" && <p role="status" className="mt-4 rounded-lg border border-border bg-secondary p-3 text-sm">تم حفظ سجلّ المراحل والأحداث الأربعة في قاعدة البيانات.</p>}

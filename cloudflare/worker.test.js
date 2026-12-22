@@ -8,16 +8,23 @@ async function loadWorkerUtilities() {
   if (helpersEnd < 0) throw new Error("UsageCounter boundary not found");
   const helpers = source
     .slice(0, helpersEnd)
-    .replace(/^import .*;\s*$/m, "")
+    .replace(/^import .*;\s*$/gm, "")
     .replace(/^export /gm, "");
   const load = new Function(
     helpers +
-      "\nreturn { extractText, cleanText, parseUsageCounter, isReviewApproved, isArithmeticOnlyRejection, isUnrequestedDialectOnlyRejection, isFalseDialectPositiveRejection, isSentenceCountOnlyRejection, findArithmeticErrors, getArithmeticFailure, getCorruptionReason, validateAgentOutput, buildAgentRunOptions, getAgentOutputTokenLimit, getRequestedSentenceCount, countSentences, getSentenceCountFailure, getRequestedLanguage, getLanguageFailure, maskArithmeticForReviewer, maskSentenceCountRequirementForReviewer, buildReviewerTask, MAX_OUTPUT_TOKENS, RETRY_OUTPUT_TOKENS };",
+      "\nreturn { isAllowedOrigin, extractText, cleanText, parseUsageCounter, isReviewApproved, isArithmeticOnlyRejection, isUnrequestedDialectOnlyRejection, isFalseDialectPositiveRejection, isSentenceCountOnlyRejection, findArithmeticErrors, getArithmeticFailure, getCorruptionReason, validateAgentOutput, buildAgentRunOptions, getAgentOutputTokenLimit, getRequestedSentenceCount, countSentences, getSentenceCountFailure, getRequestedLanguage, getLanguageFailure, maskArithmeticForReviewer, maskSentenceCountRequirementForReviewer, buildReviewerTask, MAX_OUTPUT_TOKENS, RETRY_OUTPUT_TOKENS };",
   );
   return load();
 }
 
 describe("deployed Worker pure helpers", () => {
+  it("allows only this project's Vercel preview hostnames", async () => {
+    const { isAllowedOrigin } = await loadWorkerUtilities();
+    expect(isAllowedOrigin("https://orbit-forge-control-p1yw0e3w9-mohamedhedi2019partner-7493.vercel.app")).toBe(true);
+    expect(isAllowedOrigin("https://orbit-forge-control-attacker.example.vercel.app")).toBe(false);
+    expect(isAllowedOrigin("https://attacker.vercel.app")).toBe(false);
+  });
+
   it("extracts nested and JSON-encoded provider text", async () => {
     const { extractText } = await loadWorkerUtilities();
     expect(extractText({ response: { generated_text: "A useful answer" } })).toBe("A useful answer");

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, "fix/**", "staging/**"]
+    branches: [main, "fix/**", "staging/**", "agent/**"]
   pull_request:
     branches: [main, "staging/**"]
 
@@ -37,5 +37,32 @@ jobs:
         run: deno test supabase/functions/orbit-forge-dispatch/index_test.ts supabase/functions/orbit-forge-dispatch/agent_task_ledger_test.ts
       - name: Type-check production Supabase Edge Function
         run: deno check supabase/functions/orbit-forge-dispatch/index.ts
+      - name: Test shared HTTP and CORS helpers
+        run: deno test supabase/functions/_shared/http_test.ts
+      - name: Test repository inspector helpers
+        run: deno test supabase/functions/orbit-forge-repository-inspector/index_test.ts
+      - name: Type-check repository inspector Edge Function
+        run: deno check supabase/functions/orbit-forge-repository-inspector/index.ts
       - name: Type-check Staging Supabase Edge Function
         run: deno check supabase/functions/orbit-forge-dispatch-staging/index.ts
+
+  open-repair-pr:
+    needs: test-and-build
+    if: github.event_name == 'push' && startsWith(github.ref_name, 'agent/repair-')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Open a draft PR only after every CI check passes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REPAIR_BRANCH: ${{ github.ref_name }}
+        run: |
+          existing=$(gh pr list --head "$REPAIR_BRANCH" --json number --jq 'length')
+          if [ "$existing" -eq 0 ]; then
+            gh pr create --draft --base staging/worker46-preview-20261212 --head "$REPAIR_BRANCH" \
+              --title "fix: AI-assisted guarded repository repair" \
+              --body "Created by the guarded Cloudflare Workers AI repair agent. This draft PR is opened only after the full CI workflow passes. Review all changes before marking ready. Production is not deployed or merged automatically."
+          fi
