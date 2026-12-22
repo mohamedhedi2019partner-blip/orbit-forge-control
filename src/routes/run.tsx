@@ -36,7 +36,7 @@ type RepositoryInspection = {
   repository_url: string;
   default_branch: string;
   visibility: "private" | "public";
-  latest_commit: { sha: string; message: string; author: string | null; committed_at: string };
+  latest_commit: { sha: string; message: string; author: string | null; committed_at: string | null };
   access: "read_only";
   inspected_at: string;
 };
@@ -127,7 +127,7 @@ function RunPage() {
   }
 
   async function inspectRepository() {
-    if (!session || submitting || authBusy) return;
+    if (!session || submitting || repairing || authBusy || inspectingRepository) return;
     setInspectingRepository(true);
     setInspectionError("");
     setInspection(null);
@@ -157,7 +157,7 @@ function RunPage() {
   }
 
   async function repairRepository() {
-    if (!session || !prompt.trim() || repairing || submitting) return;
+    if (!session || !prompt.trim() || repairing || submitting || inspectingRepository) return;
     setRepairing(true);
     setRepairError("");
     setRepairResult(null);
@@ -184,7 +184,7 @@ function RunPage() {
 
   async function submitTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!session || !prompt.trim() || submitting) return;
+    if (!session || !prompt.trim() || submitting || repairing || inspectingRepository) return;
     setSubmitting(true);
     setError("");
     setResult(null);
@@ -258,7 +258,7 @@ function RunPage() {
                 <h3 className="text-sm font-semibold">فحص مستودع GitHub</h3>
                 <p className="mt-1 text-xs text-muted-foreground">قراءة فقط: معلومات المستودع وآخر commit. ما يبدّل حتى ملف.</p>
               </div>
-              <button type="button" onClick={inspectRepository} disabled={inspectingRepository || submitting} className="min-h-10 rounded-lg border border-border px-4 text-sm font-semibold hover:bg-muted disabled:opacity-50">
+              <button type="button" onClick={inspectRepository} disabled={inspectingRepository || submitting || repairing} className="min-h-10 rounded-lg border border-border px-4 text-sm font-semibold hover:bg-muted disabled:opacity-50">
                 {inspectingRepository ? "جارٍ الفحص…" : "افحص المستودع"}
               </button>
             </div>
@@ -268,7 +268,12 @@ function RunPage() {
                 <p className="font-medium" dir="ltr">{inspection.repository}</p>
                 <p>الفرع الرئيسي: <strong dir="ltr">{inspection.default_branch}</strong> · الصلاحية: قراءة فقط</p>
                 <p className="break-words text-muted-foreground">{inspection.latest_commit.message}</p>
-                <p className="text-xs text-muted-foreground" dir="ltr">{inspection.latest_commit.sha.slice(0, 12)} · {new Date(inspection.inspected_at).toLocaleString()}</p>
+                <p className="text-xs text-muted-foreground" dir="ltr">
+                  {inspection.latest_commit.sha.slice(0, 12)}
+                  {inspection.latest_commit.author ? " · " + inspection.latest_commit.author : ""}
+                  {inspection.latest_commit.committed_at ? " · " + new Date(inspection.latest_commit.committed_at).toLocaleString() : ""}
+                </p>
+                <p className="text-xs text-muted-foreground">وقت الفحص: {new Date(inspection.inspected_at).toLocaleString()}</p>
               </div>
             )}
           </div>
@@ -284,15 +289,15 @@ function RunPage() {
               maxLength={3000}
               rows={6}
               placeholder="اكتب المهمة بالتفصيل…"
-              disabled={submitting}
+              disabled={submitting || repairing}
               className="w-full resize-y rounded-lg border border-input bg-background p-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             />
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span className="text-xs text-muted-foreground">{prompt.length}/3000</span>
-              <button type="submit" disabled={!prompt.trim() || submitting} className="min-h-11 rounded-lg bg-primary px-5 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">
+              <button type="submit" disabled={!prompt.trim() || submitting || repairing || inspectingRepository} className="min-h-11 rounded-lg bg-primary px-5 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">
                 {submitting ? "الفريق يخدم…" : "شغّل الفريق"}
               </button>
-              <button type="button" onClick={repairRepository} disabled={!prompt.trim() || repairing || submitting} className="min-h-11 rounded-lg border border-primary px-5 text-sm font-semibold text-primary disabled:cursor-not-allowed disabled:opacity-50">
+              <button type="button" onClick={repairRepository} disabled={!prompt.trim() || repairing || submitting || inspectingRepository} className="min-h-11 rounded-lg border border-primary px-5 text-sm font-semibold text-primary disabled:cursor-not-allowed disabled:opacity-50">
                 {repairing ? "الذكاء يصلّح الكود…" : "اصلح الكود"}
               </button>
             </div>
