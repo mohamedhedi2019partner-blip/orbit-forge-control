@@ -12,7 +12,7 @@ async function loadWorkerUtilities() {
     .replace(/^export /gm, "");
   const load = new Function(
     helpers +
-      "\nreturn { extractText, cleanText, parseUsageCounter, isReviewApproved, findArithmeticErrors, getArithmeticFailure, getCorruptionReason, validateAgentOutput, buildAgentRunOptions, getAgentOutputTokenLimit, MAX_OUTPUT_TOKENS, RETRY_OUTPUT_TOKENS };",
+      "\nreturn { extractText, cleanText, parseUsageCounter, isReviewApproved, findArithmeticErrors, getArithmeticFailure, getCorruptionReason, validateAgentOutput, buildAgentRunOptions, getAgentOutputTokenLimit, getSelfRepairDecision, buildSelfRepairContext, MAX_OUTPUT_TOKENS, RETRY_OUTPUT_TOKENS };",
   );
   return load();
 }
@@ -87,6 +87,31 @@ describe("deployed Worker pure helpers", () => {
   it("accepts correct arithmetic and ignores symbolic equations it cannot evaluate", async () => {
     const { findArithmeticErrors } = await loadWorkerUtilities();
     expect(findArithmeticErrors("A = πr²\n5 × 5 = 25\n25 × 3.14 = 78.5 سم²")).toEqual([]);
+  });
+
+  it("requests one bounded self-repair when the reviewer rejects or arithmetic fails", async () => {
+    const { getSelfRepairDecision } = await loadWorkerUtilities();
+    expect(getSelfRepairDecision("REJECTED: missing one-line final answer", null)).toMatchObject({
+      shouldRepair: true,
+      reason: "reviewer_rejection",
+    });
+    expect(getSelfRepairDecision("ACCEPTED", null)).toMatchObject({
+      shouldRepair: false,
+      reason: "accepted",
+    });
+    expect(getSelfRepairDecision("ACCEPTED", { message: "17 × 23 is incorrect" })).toMatchObject({
+      shouldRepair: true,
+      reason: "arithmetic_verification",
+    });
+  });
+
+  it("builds a bounded correction context from the original task and reviewer feedback", async () => {
+    const { buildSelfRepairContext } = await loadWorkerUtilities();
+    const context = buildSelfRepairContext("Calculate 17 × 23", "Use distribution", "17 × 23 = 390", "Expected 391");
+    expect(context).toContain("Calculate 17 × 23");
+    expect(context).toContain("17 × 23 = 390");
+    expect(context).toContain("Expected 391");
+    expect(context.length).toBeLessThan(9000);
   });
 
   it("accepts only explicit reviewer approval", async () => {
