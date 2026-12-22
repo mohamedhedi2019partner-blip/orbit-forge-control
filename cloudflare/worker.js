@@ -324,7 +324,7 @@ export default{async fetch(request,env,ctx){
    failureStage="Reviewer";
    reviewerStartedAt=new Date().toISOString();
    activeAgent={name:"Reviewer",startedAt:reviewerStartedAt};
-   reviewer=await runAgent("Reviewer",REVIEWER_INSTRUCTION,"Original user task:\n"+prompt+"\\n\\nAnswer to review:\\n"+specialist,2);
+   reviewer=await runAgent("Reviewer",REVIEWER_INSTRUCTION,"Original user task:\n"+prompt+"\n\nAnswer to review:\n"+specialist,2);
    reviewerCompletedAt=new Date().toISOString();
    activeAgent.completedAt=reviewerCompletedAt;
    activeAgent.result=reviewer;
