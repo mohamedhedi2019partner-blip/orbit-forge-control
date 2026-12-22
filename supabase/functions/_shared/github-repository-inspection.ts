@@ -8,7 +8,8 @@ export interface GitHubRepositoryMetadata {
 export interface GitHubCommitSummary {
   sha: string;
   message: string;
-  date: string | null;
+  author: string | null;
+  committed_at: string | null;
 }
 
 export function parseRepositoryMetadata(value: unknown): GitHubRepositoryMetadata | null {
@@ -43,7 +44,8 @@ export function parseLatestCommit(value: unknown): GitHubCommitSummary | null {
   return {
     sha: commit.sha.slice(0, 40),
     message: details.message.split("\n")[0].slice(0, 240),
-    date: typeof author?.date === "string" && Number.isFinite(Date.parse(author.date))
+    author: typeof author?.name === "string" ? author.name.slice(0, 120) : null,
+    committed_at: typeof author?.date === "string" && Number.isFinite(Date.parse(author.date))
       ? author.date
       : null,
   };
