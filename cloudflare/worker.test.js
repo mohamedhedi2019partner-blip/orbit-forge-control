@@ -12,7 +12,7 @@ async function loadWorkerUtilities() {
     .replace(/^export /gm, "");
   const load = new Function(
     helpers +
-      "\nreturn { extractText, cleanText, parseUsageCounter, isReviewApproved, findArithmeticErrors, getArithmeticFailure, getCorruptionReason, validateAgentOutput, buildAgentRunOptions, getAgentOutputTokenLimit, getSelfRepairDecision, buildSelfRepairContext, MAX_OUTPUT_TOKENS, RETRY_OUTPUT_TOKENS };",
+      "\nreturn { extractText, cleanText, parseUsageCounter, isReviewApproved, findArithmeticErrors, getArithmeticFailure, getCorruptionReason, validateAgentOutput, buildAgentRunOptions, getAgentOutputTokenLimit, getSelfRepairDecision, buildSelfRepairContext, REVIEWER_INSTRUCTION, MAX_OUTPUT_TOKENS, RETRY_OUTPUT_TOKENS };",
   );
   return load();
 }
@@ -89,7 +89,7 @@ describe("deployed Worker pure helpers", () => {
     expect(findArithmeticErrors("A = πr²\n5 × 5 = 25\n25 × 3.14 = 78.5 سم²")).toEqual([]);
   });
 
-  it("requests one bounded self-repair when the reviewer rejects or arithmetic fails", async () => {
+  it("requires evidence for rejection and forbids contradictory reviewer verdicts", async () => {\n    const { REVIEWER_INSTRUCTION } = await loadWorkerUtilities();\n    expect(REVIEWER_INSTRUCTION).toContain("inspect the COMPLETE Specialist answer");\n    expect(REVIEWER_INSTRUCTION).toContain("quote the exact answer text");\n    expect(REVIEWER_INSTRUCTION).toContain("cannot reject that same arithmetic");\n  });\n\n  it("requests one bounded self-repair when the reviewer rejects or arithmetic fails", async () => {
     const { getSelfRepairDecision } = await loadWorkerUtilities();
     expect(getSelfRepairDecision("REJECTED: missing one-line final answer", null)).toMatchObject({
       shouldRepair: true,
