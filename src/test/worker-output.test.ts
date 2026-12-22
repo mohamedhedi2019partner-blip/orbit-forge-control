@@ -87,7 +87,14 @@ describe("Cloudflare Worker output validation", () => {
     expect(SPECIALIST_INSTRUCTION).toContain("Do not merely add a Tunisian greeting");
   });
 
-  it("separates Specialist explanation length from Coordinator final-answer concision", () => {\n    expect(SPECIALIST_INSTRUCTION).toContain("provide the requested explanation first");\n    expect(SPECIALIST_INSTRUCTION).toContain("separate clearly labeled one-line final answer");\n    expect(REVIEWER_INSTRUCTION).toContain("The Specialist is an intermediate stage");\n    expect(REVIEWER_INSTRUCTION).toContain("not because it also includes the requested explanation");\n  });\n\n  it("gives Reviewer an evidence-based rubric and preserves actionable rejection reasons", () => {
+  it("separates Specialist explanation length from Coordinator final-answer concision", () => {
+    expect(SPECIALIST_INSTRUCTION).toContain("provide the requested explanation first");
+    expect(SPECIALIST_INSTRUCTION).toContain("separate clearly labeled one-line final answer");
+    expect(REVIEWER_INSTRUCTION).toContain("The Specialist is an intermediate stage");
+    expect(REVIEWER_INSTRUCTION).toContain("not because it also includes the requested explanation");
+  });
+
+  it("gives Reviewer an evidence-based rubric and preserves actionable rejection reasons", () => {
     expect(REVIEWER_INSTRUCTION).toContain("Independently recalculate any arithmetic");
     expect(REVIEWER_INSTRUCTION).toContain("Do not reject for stylistic preference");
     expect(REVIEWER_INSTRUCTION).toContain("concrete factual error");
