@@ -117,6 +117,19 @@ export function isReviewApproved(s){
  const verdict=String(s||"").trim();
  return /^(?:ACCEPTED|مقبول)[.!؟،:]?$/i.test(verdict);
 }
+export function getSelfRepairDecision(reviewerVerdict,arithmeticFailure){
+ if(arithmeticFailure)return {shouldRepair:true,reason:"arithmetic_verification",feedback:String(arithmeticFailure.message||"Arithmetic verification failed.").slice(0,400)};
+ const verdict=String(reviewerVerdict||"").trim();
+ if(isReviewApproved(verdict))return {shouldRepair:false,reason:"accepted",feedback:""};
+ return {shouldRepair:true,reason:"reviewer_rejection",feedback:verdict.slice(0,400)||"Reviewer returned an empty verdict."};
+}
+export function buildSelfRepairContext(originalTask,plan,previousAnswer,feedback){
+ return "Original user task:\\n"+String(originalTask||"").slice(0,3000)
+  +"\\n\\nOriginal plan (reference only):\\n"+String(plan||"").slice(0,1200)
+  +"\\n\\nYour previous answer (must correct, not repeat blindly):\\n"+String(previousAnswer||"").slice(0,3000)
+  +"\\n\\nReviewer / verifier feedback (fix these specific issues):\\n"+String(feedback||"").slice(0,400)
+  +"\\n\\nRepair the deliverable now. Re-check factual claims and calculations. Preserve every original user requirement.";
+}
 export function getCorruptionReason(s){
  if(!s||s.trim().length<3)return "empty_or_too_short";
  const normalized=s.toLowerCase().replace(/[\u200B-\u200D\uFEFF]/g,"").trim();
@@ -301,29 +314,43 @@ export default{async fetch(request,env,ctx){
   failureStage="Specialist";
   const specialistStartedAt=new Date().toISOString();
   activeAgent={name:"Specialist",startedAt:specialistStartedAt};
-  const specialist=await runAgent("Specialist",SPECIALIST_INSTRUCTION,planner,3);
-  const specialistCompletedAt=new Date().toISOString();
-  completedAgents.push({name:"Specialist",result:specialist,startedAt:specialistStartedAt,completedAt:specialistCompletedAt});
-  activeAgent=null;
-  failureStage="Reviewer";
-  const reviewerStartedAt=new Date().toISOString();
-  activeAgent={name:"Reviewer",startedAt:reviewerStartedAt};
-  const reviewer=await runAgent("Reviewer",REVIEWER_INSTRUCTION, "Original user task:\n"+prompt+"\n\nAnswer to review:\n"+specialist,2);
-  const reviewerCompletedAt=new Date().toISOString();
-  activeAgent.completedAt=reviewerCompletedAt;
-  activeAgent.result=reviewer;
-  const arithmeticFailure=getArithmeticFailure(specialist);
-  if(arithmeticFailure){
-   const reason="REJECTED: "+arithmeticFailure.message;
-   failedAgent={...activeAgent,completedAt:new Date().toISOString(),result:reason};
+  let specialist=await runAgent("Specialist",SPECIALIST_INSTRUCTION,planner,3);
+  let reviewer="";
+  let reviewerStartedAt="";
+  let reviewerCompletedAt="";
+  let selfRepairAttempts=0;
+  for(let reviewAttempt=0;reviewAttempt<2;reviewAttempt++){
+   failureStage="Reviewer";
+   reviewerStartedAt=new Date().toISOString();
+   activeAgent={name:"Reviewer",startedAt:reviewerStartedAt};
+   reviewer=await runAgent("Reviewer",REVIEWER_INSTRUCTION,"Original user task:\\n"+prompt+"\\n\\nAnswer to review:\\n"+specialist,2);
+   reviewerCompletedAt=new Date().toISOString();
+   activeAgent.completedAt=reviewerCompletedAt;
+   activeAgent.result=reviewer;
+   const arithmeticFailure=getArithmeticFailure(specialist);
+   const repairDecision=getSelfRepairDecision(reviewer,arithmeticFailure);
+   if(!repairDecision.shouldRepair)break;
+   if(reviewAttempt===1){
+    failedAgent={...activeAgent};
+    activeAgent=null;
+    throw new Error("Self-repair exhausted after one correction: "+repairDecision.feedback.slice(0,180));
+   }
+   selfRepairAttempts++;
+   failureStage="Self-Repair";
+   activeAgent={name:"Self-Repair",startedAt:new Date().toISOString(),result:"Reviewer/verifier issue detected; generating one corrected Specialist answer."};
+   const repairContext=buildSelfRepairContext(prompt,planner,specialist,repairDecision.feedback);
+   specialist=await runAgent("Specialist",SPECIALIST_INSTRUCTION+" SELF-REPAIR: Correct the specific issues reported by the reviewer. Do not defend the previous answer. Re-check the complete task and provide a corrected deliverable.",repairContext,3);
+   activeAgent.completedAt=new Date().toISOString();
    activeAgent=null;
-   throw new Error("Reviewer rejected the Specialist answer: "+reason.slice(0,180));
   }
-  if(!isReviewApproved(reviewer)){
-   failedAgent={...activeAgent};
+  const finalArithmeticFailure=getArithmeticFailure(specialist);
+  if(finalArithmeticFailure||!isReviewApproved(reviewer)){
+   const reason=finalArithmeticFailure?finalArithmeticFailure.message:reviewer;
+   failedAgent={name:"Reviewer",startedAt:reviewerStartedAt,completedAt:reviewerCompletedAt,result:"REJECTED: "+String(reason).slice(0,300)};
    activeAgent=null;
-   throw new Error("Reviewer rejected the Specialist answer: "+reviewer.slice(0,180));
+   throw new Error("Reviewer rejected the Specialist answer after self-repair: "+String(reason).slice(0,180));
   }
+  completedAgents.push({name:"Specialist",result:specialist,startedAt:specialistStartedAt,completedAt:new Date().toISOString()});
   completedAgents.push({name:"Reviewer",result:reviewer,startedAt:reviewerStartedAt,completedAt:reviewerCompletedAt});
   activeAgent=null;
   failureStage="Coordinator";
@@ -342,6 +369,6 @@ export default{async fetch(request,env,ctx){
   completedAgents.push({name:"Coordinator",result:final,startedAt:coordinatorStartedAt,completedAt:coordinatorCompletedAt});
   activeAgent=null;
   await finalizeReservation("commit");
-  return json({success:true,engine:"Cloudflare Workers AI",model:MODEL,taskId:crypto.randomUUID(),agents:completedAgents,final,usage:{agentCalls:4,defaultOutputTokensPerAgent:MAX_OUTPUT_TOKENS,maxOutputTokensPerAgent:RETRY_OUTPUT_TOKENS,dailyTaskLimit:DAILY_USER_TASK_LIMIT,dailyTasksUsed:reservedUsage,dailyProjectTaskLimit:DAILY_TASK_LIMIT,dailyProjectTasksUsed:reservedProjectUsage,freeAllocationGuard:"No Gemini, Manus, or paid external provider calls.",retryAttempts:retryCount}},200,origin);
- }catch(error){await finalizeReservation("release");if(!failedAgent&&activeAgent)failedAgent={...activeAgent,completedAt:new Date().toISOString()};const incidentId=crypto.randomUUID();const failure=getWorkflowFailure(error,failureStage,failureAiDiagnostic);console.error("AI workflow failed",{incidentId,...failure});return json({success:false,error:"The AI task could not be completed.",incidentId,...failure,model:MODEL,agents:completedAgents,failedAgent,usage:{dailyTaskLimit:DAILY_USER_TASK_LIMIT,dailyProjectTaskLimit:DAILY_TASK_LIMIT,dailyTasksUsed:0,retryAttempts:retryCount}},502,origin);}
+  return json({success:true,engine:"Cloudflare Workers AI",model:MODEL,taskId:crypto.randomUUID(),agents:completedAgents,final,selfHealing:{enabled:true,repairAttempts:selfRepairAttempts,status:selfRepairAttempts>0?"recovered":"not_needed",maxRepairAttempts:1},usage:{agentCalls:4+(selfRepairAttempts*2),defaultOutputTokensPerAgent:MAX_OUTPUT_TOKENS,maxOutputTokensPerAgent:RETRY_OUTPUT_TOKENS,dailyTaskLimit:DAILY_USER_TASK_LIMIT,dailyTasksUsed:reservedUsage,dailyProjectTaskLimit:DAILY_TASK_LIMIT,dailyProjectTasksUsed:reservedProjectUsage,freeAllocationGuard:"No Gemini, Manus, or paid external provider calls.",retryAttempts:retryCount}},200,origin);
+ }catch(error){await finalizeReservation("release");if(!failedAgent&&activeAgent)failedAgent={...activeAgent,completedAt:new Date().toISOString()};const incidentId=crypto.randomUUID();const failure=getWorkflowFailure(error,failureStage,failureAiDiagnostic);console.error("AI workflow failed",{incidentId,...failure});return json({success:false,error:"The AI task could not be completed.",incidentId,...failure,model:MODEL,agents:completedAgents,failedAgent,selfHealing:{enabled:true,repairAttempts:selfRepairAttempts,status:"failed",maxRepairAttempts:1},usage:{dailyTaskLimit:DAILY_USER_TASK_LIMIT,dailyProjectTaskLimit:DAILY_TASK_LIMIT,dailyTasksUsed:0,retryAttempts:retryCount}},502,origin);}
 }};
