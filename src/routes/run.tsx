@@ -31,7 +31,7 @@ type DispatchResponse = {
   details?: string;
 };
 
-const IS_STAGING_HOST = typeof window !== "undefined" && window.location.hostname === "orbit-forge-control-git-stag-a4a106-mohamedhedi2019partner-7493.vercel.app";
+const IS_STAGING_HOST = typeof window !== "undefined" && ["orbit-forge-control-git-stag-a4a106-mohamedhedi2019partner-7493.vercel.app", "orbit-forge-control-git-repa-c0cc88-mohamedhedi2019partner-7493.vercel.app"].includes(window.location.hostname);
 const DISPATCH_URL = IS_STAGING_HOST
   ? "https://ovgfbuvxzicivyvdjsxq.supabase.co/functions/v1/orbit-forge-dispatch-staging"
   : "https://ovgfbuvxzicivyvdjsxq.supabase.co/functions/v1/orbit-forge-dispatch";
