@@ -124,11 +124,11 @@ export function getSelfRepairDecision(reviewerVerdict,arithmeticFailure){
  return {shouldRepair:true,reason:"reviewer_rejection",feedback:verdict.slice(0,400)||"Reviewer returned an empty verdict."};
 }
 export function buildSelfRepairContext(originalTask,plan,previousAnswer,feedback){
- return "Original user task:\\n"+String(originalTask||"").slice(0,3000)
-  +"\\n\\nOriginal plan (reference only):\\n"+String(plan||"").slice(0,1200)
-  +"\\n\\nYour previous answer (must correct, not repeat blindly):\\n"+String(previousAnswer||"").slice(0,3000)
-  +"\\n\\nReviewer / verifier feedback (fix these specific issues):\\n"+String(feedback||"").slice(0,400)
-  +"\\n\\nRepair the deliverable now. Re-check factual claims and calculations. Preserve every original user requirement.";
+ return "Original user task:\n"+String(originalTask||"").slice(0,3000)
+  +"\n\nOriginal plan (reference only):\n"+String(plan||"").slice(0,1200)
+  +"\n\nYour previous answer (must correct, not repeat blindly):\n"+String(previousAnswer||"").slice(0,3000)
+  +"\n\nReviewer / verifier feedback (fix these specific issues):\n"+String(feedback||"").slice(0,400)
+  +"\n\nRepair the deliverable now. Re-check factual claims and calculations. Preserve every original user requirement.";
 }
 export function getCorruptionReason(s){
  if(!s||s.trim().length<3)return "empty_or_too_short";
@@ -324,7 +324,7 @@ export default{async fetch(request,env,ctx){
    failureStage="Reviewer";
    reviewerStartedAt=new Date().toISOString();
    activeAgent={name:"Reviewer",startedAt:reviewerStartedAt};
-   reviewer=await runAgent("Reviewer",REVIEWER_INSTRUCTION,"Original user task:\\n"+prompt+"\\n\\nAnswer to review:\\n"+specialist,2);
+   reviewer=await runAgent("Reviewer",REVIEWER_INSTRUCTION,"Original user task:\n"+prompt+"\\n\\nAnswer to review:\\n"+specialist,2);
    reviewerCompletedAt=new Date().toISOString();
    activeAgent.completedAt=reviewerCompletedAt;
    activeAgent.result=reviewer;
