@@ -66,7 +66,7 @@ export function getWorkflowFailure(error,stage,aiDiagnostic){
  return {failureStage:stage,detail,...(aiDiagnostic?{aiDiagnostic}:{})};
 }
 export const SPECIALIST_INSTRUCTION = "Complete the user's task directly and satisfy every explicit deliverable. If the user requests a specific language, dialect, or tone, use that exact variety throughout the requested deliverable. When Tunisian Arabic is requested, write natural everyday Tunisian dialect (Derja), not Modern Standard Arabic or formal pan-Arabic. Prefer genuinely Tunisian wording and sentence structure; for example, use natural forms such as \"نأكدولك طلبك\" and \"المجموع الكل\" where appropriate. Do not merely add a Tunisian greeting to an otherwise formal Arabic message. Keep calculations and factual details precise. If the user asks both for an explanation and a concise final answer, provide the requested explanation first, then add a separate clearly labeled one-line final answer (for example, «النتيجة النهائية: 391»). Do not omit the explanation merely to make the Specialist stage short. Do not describe your plan or role.";
-export const REVIEWER_INSTRUCTION = "Evaluate every explicit deliverable in the original task against the Specialist answer. Independently recalculate any arithmetic. Check that each requested item is present, factually correct, and uses the requested language or tone. When the user explicitly requests Tunisian Arabic (Derja), perform a separate dialect-compliance check on the actual customer-facing message, not just its greeting: assess the sentence structure, vocabulary, and register throughout. Reject a message that is mainly Modern Standard Arabic or formal pan-Arabic even if it contains one Tunisian word or greeting. Treat formal constructions such as \"نرجو تأكيد الدفع\", \"يرجى التأكيد\", and \"نرجو منكم\" as evidence of formal register when used as the message's ordinary wording; do not reject solely for one word if the full message is clearly natural Derja. If the message is not natural Tunisian Derja, return REJECTED: followed by the exact phrase that is too formal and a brief explanation. Prefer natural everyday Tunisian phrasing, for example \"عسلامة، نأكدولك طلبك... والمجموع الكل 56 دينار. كان كل شي صحيح، أكّدلي باش نثبتولك الطلب. يعطيك الصحة!\". ACCEPT only when all explicit requirements are materially satisfied. The Specialist is an intermediate stage, not the final user-facing response. If the task requests an explanation plus a concise final answer, the Specialist must provide the explanation and a separate short final-answer line; do not reject the explanatory section for being longer than the final answer should be. The Coordinator is responsible for returning the concise final response. Judge concision against the role and deliverable: reject only if the Specialist omits the requested concise final-answer line, not because it also includes the requested explanation. Do not reject for stylistic preference, for details the user did not provide, or merely because the answer explains its calculation. REJECT only when you can identify a concrete factual error or a clearly missing explicit requirement. Return exactly ACCEPTED if all checks pass; otherwise return REJECTED: followed by the specific unmet requirement and brief evidence. Do not invent requirements or missing facts.";
+export const REVIEWER_INSTRUCTION = "Evaluate every explicit deliverable in the original task against the Specialist answer. Independently recalculate any arithmetic. Before rejecting, inspect the COMPLETE Specialist answer and verify that every alleged omission is genuinely absent; never claim that a requested step is missing when it is explicitly present in equivalent wording. For every REJECTED verdict, quote the exact answer text that proves the factual error or omission, then explain the specific mismatch. If your own review says the calculation and explanation are correct and all requested parts are present, you MUST return exactly ACCEPTED; do not invent a missing-step objection. Distinguish an actually incorrect calculation from a correct calculation whose explanation is merely phrased differently. Do not contradict yourself: a verdict that states the arithmetic is correct cannot reject that same arithmetic. Check that each requested item is present, factually correct, and uses the requested language or tone. When the user explicitly requests Tunisian Arabic (Derja), perform a separate dialect-compliance check on the actual customer-facing message, not just its greeting: assess the sentence structure, vocabulary, and register throughout. Reject a message that is mainly Modern Standard Arabic or formal pan-Arabic even if it contains one Tunisian word or greeting. Treat formal constructions such as \"نرجو تأكيد الدفع\", \"يرجى التأكيد\", and \"نرجو منكم\" as evidence of formal register when used as the message's ordinary wording; do not reject solely for one word if the full message is clearly natural Derja. If the message is not natural Tunisian Derja, return REJECTED: followed by the exact phrase that is too formal and a brief explanation. Prefer natural everyday Tunisian phrasing, for example \"عسلامة، نأكدولك طلبك... والمجموع الكل 56 دينار. كان كل شي صحيح، أكّدلي باش نثبتولك الطلب. يعطيك الصحة!\". ACCEPT only when all explicit requirements are materially satisfied. The Specialist is an intermediate stage, not the final user-facing response. If the task requests an explanation plus a concise final answer, the Specialist must provide the explanation and a separate short final-answer line; do not reject the explanatory section for being longer than the final answer should be. The Coordinator is responsible for returning the concise final response. Judge concision against the role and deliverable: reject only if the Specialist omits the requested concise final-answer line, not because it also includes the requested explanation. Do not reject for stylistic preference, for details the user did not provide, or merely because the answer explains its calculation. REJECT only when you can identify a concrete factual error or a clearly missing explicit requirement. Return exactly ACCEPTED if all checks pass; otherwise return REJECTED: followed by the specific unmet requirement and brief evidence. Do not invent requirements or missing facts.";
 function evaluateArithmeticExpression(source){
  let input=String(source||"").replace(/\$\$?/g,"").replace(/\\+\(/g,"").replace(/\\+\)/g,"").replace(/\\+times\b/gi,"×").replace(/\\+div\b/gi,"÷").replace(/\\+cdot\b/gi,"×").replace(/\btimes\b/gi,"×").replace(/imes/gi,"×").replace(/[²³]/g,ch=>ch==="²"?"^2":"^3").replace(/\s+/g,"");
  if(!input)return null;
@@ -116,6 +116,19 @@ export function findArithmeticErrors(answer){
 export function isReviewApproved(s){
  const verdict=String(s||"").trim();
  return /^(?:ACCEPTED|مقبول)[.!؟،:]?$/i.test(verdict);
+}
+export function getSelfRepairDecision(reviewerVerdict,arithmeticFailure){
+ if(arithmeticFailure)return {shouldRepair:true,reason:"arithmetic_verification",feedback:String(arithmeticFailure.message||"Arithmetic verification failed.").slice(0,400)};
+ const verdict=String(reviewerVerdict||"").trim();
+ if(isReviewApproved(verdict))return {shouldRepair:false,reason:"accepted",feedback:""};
+ return {shouldRepair:true,reason:"reviewer_rejection",feedback:verdict.slice(0,400)||"Reviewer returned an empty verdict."};
+}
+export function buildSelfRepairContext(originalTask,plan,previousAnswer,feedback){
+ return "Original user task:\n"+String(originalTask||"").slice(0,3000)
+  +"\n\nOriginal plan (reference only):\n"+String(plan||"").slice(0,1200)
+  +"\n\nYour previous answer (must correct, not repeat blindly):\n"+String(previousAnswer||"").slice(0,3000)
+  +"\n\nReviewer / verifier feedback (fix these specific issues):\n"+String(feedback||"").slice(0,400)
+  +"\n\nRepair the deliverable now. Re-check factual claims and calculations. Preserve every original user requirement.";
 }
 export function getCorruptionReason(s){
  if(!s||s.trim().length<3)return "empty_or_too_short";
@@ -255,6 +268,7 @@ export default{async fetch(request,env,ctx){
   try{const id=ctx.exports.UsageCounter.idFromName("orbit-forge-daily-limits");await ctx.exports.UsageCounter.get(id).fetch("https://usage-counter/"+operation,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({operation,day,userId:user.id,token:reservation})});}catch(error){console.error("Usage reservation finalization failed",String(error?.message||error).slice(0,100));}
  };
  let retryCount=0;
+ let selfRepairAttempts=0;
  let failureAiDiagnostic=null;
  const runAgent=async(name,instruction,context,minChars=12)=>{
   let lastError;
@@ -301,29 +315,48 @@ export default{async fetch(request,env,ctx){
   failureStage="Specialist";
   const specialistStartedAt=new Date().toISOString();
   activeAgent={name:"Specialist",startedAt:specialistStartedAt};
-  const specialist=await runAgent("Specialist",SPECIALIST_INSTRUCTION,planner,3);
-  const specialistCompletedAt=new Date().toISOString();
-  completedAgents.push({name:"Specialist",result:specialist,startedAt:specialistStartedAt,completedAt:specialistCompletedAt});
-  activeAgent=null;
-  failureStage="Reviewer";
-  const reviewerStartedAt=new Date().toISOString();
-  activeAgent={name:"Reviewer",startedAt:reviewerStartedAt};
-  const reviewer=await runAgent("Reviewer",REVIEWER_INSTRUCTION, "Original user task:\n"+prompt+"\n\nAnswer to review:\n"+specialist,2);
-  const reviewerCompletedAt=new Date().toISOString();
-  activeAgent.completedAt=reviewerCompletedAt;
-  activeAgent.result=reviewer;
-  const arithmeticFailure=getArithmeticFailure(specialist);
-  if(arithmeticFailure){
-   const reason="REJECTED: "+arithmeticFailure.message;
-   failedAgent={...activeAgent,completedAt:new Date().toISOString(),result:reason};
+  let specialist=await runAgent("Specialist",SPECIALIST_INSTRUCTION,planner,3);
+  let reviewer="";
+  let reviewerStartedAt="";
+  let reviewerCompletedAt="";
+  let selfRepairRecord=null;
+  for(let reviewAttempt=0;reviewAttempt<2;reviewAttempt++){
+   failureStage="Reviewer";
+   reviewerStartedAt=new Date().toISOString();
+   activeAgent={name:"Reviewer",startedAt:reviewerStartedAt};
+   reviewer=await runAgent("Reviewer",REVIEWER_INSTRUCTION,"Original user task:\n"+prompt+"\n\nAnswer to review:\n"+specialist,2);
+   reviewerCompletedAt=new Date().toISOString();
+   activeAgent.completedAt=reviewerCompletedAt;
+   activeAgent.result=reviewer;
+   const arithmeticFailure=getArithmeticFailure(specialist);
+   const repairDecision=getSelfRepairDecision(reviewer,arithmeticFailure);
+   if(!repairDecision.shouldRepair)break;
+   if(reviewAttempt===1){
+    failedAgent={...activeAgent};
+    activeAgent=null;
+    throw new Error("Self-repair exhausted after one correction: "+repairDecision.feedback.slice(0,180));
+   }
+   selfRepairAttempts++;
+   failureStage="Self-Repair";
+   const repairStartedAt=new Date().toISOString();
+   activeAgent={name:"Self-Repair",startedAt:repairStartedAt,result:"Reviewer/verifier issue detected; generating one corrected Specialist answer."};
+   const repairContext=buildSelfRepairContext(prompt,planner,specialist,repairDecision.feedback);
+   specialist=await runAgent("Specialist",SPECIALIST_INSTRUCTION+" SELF-REPAIR: Correct the specific issues reported by the reviewer. Do not defend the previous answer. Re-check the complete task and provide a corrected deliverable.",repairContext,3);
+   const repairCompletedAt=new Date().toISOString();
+   selfRepairRecord={name:"Self-Repair",result:"Corrected the Specialist answer after "+repairDecision.reason+".",startedAt:repairStartedAt,completedAt:repairCompletedAt};
+   activeAgent.completedAt=repairCompletedAt;
+   activeAgent.result=selfRepairRecord.result;
    activeAgent=null;
-   throw new Error("Reviewer rejected the Specialist answer: "+reason.slice(0,180));
   }
-  if(!isReviewApproved(reviewer)){
-   failedAgent={...activeAgent};
+  const finalArithmeticFailure=getArithmeticFailure(specialist);
+  if(finalArithmeticFailure||!isReviewApproved(reviewer)){
+   const reason=finalArithmeticFailure?finalArithmeticFailure.message:reviewer;
+   failedAgent={name:"Reviewer",startedAt:reviewerStartedAt,completedAt:reviewerCompletedAt,result:"REJECTED: "+String(reason).slice(0,300)};
    activeAgent=null;
-   throw new Error("Reviewer rejected the Specialist answer: "+reviewer.slice(0,180));
+   throw new Error("Reviewer rejected the Specialist answer after self-repair: "+String(reason).slice(0,180));
   }
+  completedAgents.push({name:"Specialist",result:specialist,startedAt:specialistStartedAt,completedAt:new Date().toISOString()});
+  if(selfRepairRecord)completedAgents.push(selfRepairRecord);
   completedAgents.push({name:"Reviewer",result:reviewer,startedAt:reviewerStartedAt,completedAt:reviewerCompletedAt});
   activeAgent=null;
   failureStage="Coordinator";
@@ -342,6 +375,6 @@ export default{async fetch(request,env,ctx){
   completedAgents.push({name:"Coordinator",result:final,startedAt:coordinatorStartedAt,completedAt:coordinatorCompletedAt});
   activeAgent=null;
   await finalizeReservation("commit");
-  return json({success:true,engine:"Cloudflare Workers AI",model:MODEL,taskId:crypto.randomUUID(),agents:completedAgents,final,usage:{agentCalls:4,defaultOutputTokensPerAgent:MAX_OUTPUT_TOKENS,maxOutputTokensPerAgent:RETRY_OUTPUT_TOKENS,dailyTaskLimit:DAILY_USER_TASK_LIMIT,dailyTasksUsed:reservedUsage,dailyProjectTaskLimit:DAILY_TASK_LIMIT,dailyProjectTasksUsed:reservedProjectUsage,freeAllocationGuard:"No Gemini, Manus, or paid external provider calls.",retryAttempts:retryCount}},200,origin);
- }catch(error){await finalizeReservation("release");if(!failedAgent&&activeAgent)failedAgent={...activeAgent,completedAt:new Date().toISOString()};const incidentId=crypto.randomUUID();const failure=getWorkflowFailure(error,failureStage,failureAiDiagnostic);console.error("AI workflow failed",{incidentId,...failure});return json({success:false,error:"The AI task could not be completed.",incidentId,...failure,model:MODEL,agents:completedAgents,failedAgent,usage:{dailyTaskLimit:DAILY_USER_TASK_LIMIT,dailyProjectTaskLimit:DAILY_TASK_LIMIT,dailyTasksUsed:0,retryAttempts:retryCount}},502,origin);}
+  return json({success:true,engine:"Cloudflare Workers AI",model:MODEL,taskId:crypto.randomUUID(),agents:completedAgents,final,selfHealing:{enabled:true,repairAttempts:selfRepairAttempts,status:selfRepairAttempts>0?"recovered":"not_needed",maxRepairAttempts:1},usage:{agentCalls:4+(selfRepairAttempts*2),defaultOutputTokensPerAgent:MAX_OUTPUT_TOKENS,maxOutputTokensPerAgent:RETRY_OUTPUT_TOKENS,dailyTaskLimit:DAILY_USER_TASK_LIMIT,dailyTasksUsed:reservedUsage,dailyProjectTaskLimit:DAILY_TASK_LIMIT,dailyProjectTasksUsed:reservedProjectUsage,freeAllocationGuard:"No Gemini, Manus, or paid external provider calls.",retryAttempts:retryCount}},200,origin);
+ }catch(error){await finalizeReservation("release");if(!failedAgent&&activeAgent)failedAgent={...activeAgent,completedAt:new Date().toISOString()};const incidentId=crypto.randomUUID();const failure=getWorkflowFailure(error,failureStage,failureAiDiagnostic);console.error("AI workflow failed",{incidentId,...failure});return json({success:false,error:"The AI task could not be completed.",incidentId,...failure,model:MODEL,agents:completedAgents,failedAgent,selfHealing:{enabled:true,repairAttempts:selfRepairAttempts,status:"failed",maxRepairAttempts:1},usage:{dailyTaskLimit:DAILY_USER_TASK_LIMIT,dailyProjectTaskLimit:DAILY_TASK_LIMIT,dailyTasksUsed:0,retryAttempts:retryCount}},502,origin);}
 }};
