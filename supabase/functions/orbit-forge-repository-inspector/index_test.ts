@@ -22,18 +22,29 @@ Deno.test("parses only the repository metadata required for a read-only inspecti
   })?.html_url, "");
 });
 
-Deno.test("extracts a bounded latest-commit summary", () => {
+Deno.test("extracts a bounded latest-commit summary with author and timestamp", () => {
   const commit = parseLatestCommit([{
     sha: "a".repeat(40),
     commit: {
       message: "Fix the build\nAdditional details",
-      author: { date: "2026-12-21T20:00:00Z" },
+      author: { name: "Ada Lovelace", date: "2026-12-21T20:00:00Z" },
     },
   }]);
   assertExists(commit);
   assertEquals(commit.sha, "a".repeat(40));
   assertEquals(commit.message, "Fix the build");
-  assertEquals(commit.date, "2026-12-21T20:00:00Z");
+  assertEquals(commit.author, "Ada Lovelace");
+  assertEquals(commit.committed_at, "2026-12-21T20:00:00Z");
   assertEquals(parseLatestCommit([]), null);
   assertEquals(parseLatestCommit([{ sha: "bad", commit: {} }]), null);
+});
+
+Deno.test("uses null when latest-commit author metadata is unavailable", () => {
+  const commit = parseLatestCommit([{
+    sha: "b".repeat(40),
+    commit: { message: "Commit without author metadata" },
+  }]);
+  assertExists(commit);
+  assertEquals(commit.author, null);
+  assertEquals(commit.committed_at, null);
 });
