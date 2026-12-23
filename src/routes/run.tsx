@@ -132,7 +132,7 @@ function RunPage() {
     setInspectionError("");
     setInspection(null);
     try {
-      const response = await fetch("https://ovgfbuvxzicivyvdjsxq.supabase.co/functions/v1/orbit-forge-repository-inspector", {
+      const response = await fetch("https://ovgfbuvxzicivyvdjsxq.supabase.co/functions/v1/orbit-forge-repository-inspector-staging", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
