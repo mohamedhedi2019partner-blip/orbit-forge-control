@@ -12,7 +12,7 @@ async function loadWorkerUtilities() {
     .replace(/^export /gm, "");
   const load = new Function(
     helpers +
-      "\nreturn { isAllowedOrigin, extractText, cleanText, parseUsageCounter, isReviewApproved, isArithmeticOnlyRejection, isUnrequestedDialectOnlyRejection, isFalseDialectPositiveRejection, isSentenceCountOnlyRejection, findArithmeticErrors, getArithmeticFailure, getCorruptionReason, validateAgentOutput, buildAgentRunOptions, getAgentOutputTokenLimit, getRequestedSentenceCount, countSentences, getSentenceCountFailure, getRequestedLanguage, getLanguageFailure, maskArithmeticForReviewer, maskSentenceCountRequirementForReviewer, buildReviewerTask, MAX_OUTPUT_TOKENS, RETRY_OUTPUT_TOKENS, AGENT_DIRECTORY, getDiscoveryPayload };",
+      "\nreturn { isAllowedOrigin, extractText, cleanText, parseUsageCounter, isOpenAIManagerEnabled, extractOpenAIResponseText, runOpenAIManager, isReviewApproved, isArithmeticOnlyRejection, isUnrequestedDialectOnlyRejection, isFalseDialectPositiveRejection, isSentenceCountOnlyRejection, findArithmeticErrors, getArithmeticFailure, getCorruptionReason, validateAgentOutput, buildAgentRunOptions, getAgentOutputTokenLimit, getRequestedSentenceCount, countSentences, getSentenceCountFailure, getRequestedLanguage, getLanguageFailure, maskArithmeticForReviewer, maskSentenceCountRequirementForReviewer, buildReviewerTask, MAX_OUTPUT_TOKENS, RETRY_OUTPUT_TOKENS, AGENT_DIRECTORY, getDiscoveryPayload };",
   );
   return load();
 }
@@ -314,4 +314,46 @@ describe("Worker discovery endpoints", () => {
     const { getDiscoveryPayload } = await loadWorkerUtilities();
     expect(getDiscoveryPayload("/not-real")).toBeNull();
   });
+
+  it("keeps the OpenAI manager disabled by default and makes no network call", async () => {
+    const { runOpenAIManager } = await loadWorkerUtilities();
+    let calls = 0;
+    const result = await runOpenAIManager("Plan this task", { OPENAI_API_KEY: "test-secret", OPENAI_MANAGER_MODEL: "test-model" }, async () => { calls++; throw new Error("unexpected"); });
+    expect(result).toBeNull();
+    expect(calls).toBe(0);
+  });
+
+  it("fails closed when the OpenAI manager is enabled without its secret or model", async () => {
+    const { runOpenAIManager } = await loadWorkerUtilities();
+    await expect(runOpenAIManager("Plan this task", { OPENAI_MANAGER_ENABLED: "true", OPENAI_MANAGER_MODEL: "test-model" }, async () => { throw new Error("must not call"); })).rejects.toThrow("openai_manager_key_missing");
+    await expect(runOpenAIManager("Plan this task", { OPENAI_MANAGER_ENABLED: "true", OPENAI_API_KEY: "test-secret" }, async () => { throw new Error("must not call"); })).rejects.toThrow("openai_manager_model_missing");
+  });
+
+  it("uses the Responses API only when explicitly enabled and parses its output", async () => {
+    const { runOpenAIManager } = await loadWorkerUtilities();
+    let request;
+    const result = await runOpenAIManager("Build a shop", {
+      OPENAI_MANAGER_ENABLED: "true",
+      OPENAI_API_KEY: "test-secret",
+      OPENAI_MANAGER_MODEL: "test-model"
+    }, async (url, options) => {
+      request = { url, options, body: JSON.parse(options.body) };
+      return { ok: true, json: async () => ({ output: [{ content: [{ type: "output_text", text: "1. Plan the shop" }] }] }) };
+    });
+    expect(result).toBe("1. Plan the shop");
+    expect(request.url).toBe("https://api.openai.com/v1/responses");
+    expect(request.options.method).toBe("POST");
+    expect(request.options.headers.Authorization).toBe("Bearer test-secret");
+    expect(request.body).toMatchObject({ model: "test-model", input: "Build a shop", max_output_tokens: 512, store: false });
+  });
+
+  it("does not expose provider response bodies or API keys in errors", async () => {
+    const { runOpenAIManager } = await loadWorkerUtilities();
+    await expect(runOpenAIManager("Plan", {
+      OPENAI_MANAGER_ENABLED: "true",
+      OPENAI_API_KEY: "test-secret",
+      OPENAI_MANAGER_MODEL: "test-model"
+    }, async () => ({ ok: false, status: 429, text: async () => "Bearer test-secret" }))).rejects.toThrow("openai_manager_http_429");
+  });
+
 });
