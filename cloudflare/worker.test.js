@@ -12,12 +12,16 @@ async function loadWorkerUtilities() {
     .replace(/^export /gm, "");
   const load = new Function(
     helpers +
-      "\nreturn { isAllowedOrigin, extractText, cleanText, parseUsageCounter, isReviewApproved, isArithmeticOnlyRejection, isUnrequestedDialectOnlyRejection, isFalseDialectPositiveRejection, isSentenceCountOnlyRejection, findArithmeticErrors, getArithmeticFailure, getCorruptionReason, validateAgentOutput, buildAgentRunOptions, getAgentOutputTokenLimit, getRequestedSentenceCount, countSentences, getSentenceCountFailure, getRequestedLanguage, getLanguageFailure, maskArithmeticForReviewer, maskSentenceCountRequirementForReviewer, buildReviewerTask, MAX_OUTPUT_TOKENS, RETRY_OUTPUT_TOKENS, AGENT_DIRECTORY, getDiscoveryPayload };",
+      "\nreturn { isAllowedOrigin, extractText, cleanText, parseUsageCounter, isReviewApproved, isArithmeticOnlyRejection, isUnrequestedDialectOnlyRejection, isFalseDialectPositiveRejection, isSentenceCountOnlyRejection, findArithmeticErrors, getArithmeticFailure, getCorruptionReason, validateAgentOutput, buildAgentRunOptions, getAgentOutputTokenLimit, getRequestedSentenceCount, countSentences, getSentenceCountFailure, getRequestedLanguage, getLanguageFailure, maskArithmeticForReviewer, maskSentenceCountRequirementForReviewer, buildReviewerTask, MAX_OUTPUT_TOKENS, RETRY_OUTPUT_TOKENS, AGENT_DIRECTORY, getDiscoveryPayload, MODEL };",
   );
   return load();
 }
 
 describe("deployed Worker pure helpers", () => {
+  it("uses the selected Meta Llama 4 Scout model", async () => {
+    const { MODEL } = await loadWorkerUtilities();
+    expect(MODEL).toBe("@cf/meta/llama-4-scout-17b-16e-instruct");
+  });
   it("allows only this project's Vercel preview hostnames", async () => {
     const { isAllowedOrigin } = await loadWorkerUtilities();
     expect(isAllowedOrigin("https://orbit-forge-control-p1yw0e3w9-mohamedhedi2019partner-7493.vercel.app")).toBe(true);
