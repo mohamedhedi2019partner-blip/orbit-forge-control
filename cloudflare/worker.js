@@ -6,6 +6,36 @@ const ALLOWED_ORIGINS=new Set(["https://orbit-forge-control.vercel.app","https:/
 "https://orbit-forge-control-qnfx267te-mohamedhedi2019partner-7493.vercel.app","https://orbit-forge-control-git-main-mohamedhedi2019partner-7493.vercel.app","https://orbit-forge-control-9lz38euvn-mohamedhedi2019partner-7493.vercel.app","https://id-preview--4cd48d14-ed04-4cac-adb0-92a19a3ad6f7.lovable.app"]);
 function isAllowedOrigin(origin){return ALLOWED_ORIGINS.has(origin)||/^https:\/\/orbit-forge-control-[a-z0-9-]+-mohamedhedi2019partner-7493\.vercel\.app$/i.test(origin||"");}
 function json(data,status=200,origin=""){const headers={"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Vary":"Origin"};if(origin&&isAllowedOrigin(origin)){headers["Access-Control-Allow-Origin"]=origin;headers["Access-Control-Allow-Methods"]="POST, OPTIONS, GET";headers["Access-Control-Allow-Headers"]="Content-Type, Authorization";}return new Response(JSON.stringify(data),{status,headers});}
+
+export const AGENT_DIRECTORY = [
+ {id:"planner",name:"Planner",purpose:"تحليل الطلب وتقسيمه إلى خطة قصيرة قابلة للتنفيذ.",capabilities:["فهم المطلوب","تحديد الخطوات والأولويات","تحديد معايير النجاح"]},
+ {id:"specialist",name:"Specialist",purpose:"تنفيذ الجزء الأساسي من المهمة اعتمادًا على الخطة.",capabilities:["حل المهمة","إنتاج المحتوى أو الحل التقني","تصحيح النتائج غير الصحيحة"]},
+ {id:"reviewer",name:"Reviewer",purpose:"مراجعة الحل والتحقق من الدقة والالتزام بالطلب.",capabilities:["التحقق من الحسابات","فحص اللغة والمتطلبات","رفض الإجابات الناقصة أو غير الصحيحة"]},
+ {id:"coordinator",name:"Coordinator",purpose:"تنسيق المخرجات وإنتاج النتيجة النهائية للمستخدم.",capabilities:["دمج نتائج المراحل","التحقق النهائي","صياغة الإجابة النهائية"]}
+];
+export function getDiscoveryPayload(path){
+ const base={service:"Orbit Forge AI",version:"1.0.0",engine:"Cloudflare Workers AI",model:MODEL,sharedModel:true,paidProvidersEnabled:false};
+ if(path==="/")return {...base,description:"واجهة API لفريق Orbit Forge متعدد الأدوار.",endpoints:{health:"/health",agents:"/agents",capabilities:"/capabilities",manifest:"/manifest",openapi:"/openapi.json",run:"/run",repair:"/repair"},documentation:"/openapi.json"};
+ if(path==="/agents")return {...base,agents:AGENT_DIRECTORY};
+ if(path==="/capabilities")return {...base,capabilities:[
+  {id:"task_planning",description:"تقسيم الطلب إلى خطوات قصيرة.",agent:"planner"},
+  {id:"task_execution",description:"تنفيذ المهمة وإنتاج الحل.",agent:"specialist"},
+  {id:"quality_review",description:"التحقق من الدقة واللغة والمتطلبات.",agent:"reviewer"},
+  {id:"final_coordination",description:"دمج المخرجات وصياغة النتيجة.",agent:"coordinator"},
+  {id:"guarded_repository_repair",description:"اقتراح تعديل محدود في فرع Git مستقل، ثم انتظار نجاح CI لفتح Draft PR.",agent:"repair-agent",requiresAuthentication:true}
+ ],limits:{dailyProjectTasks:DAILY_TASK_LIMIT,dailyTasksPerUser:DAILY_USER_TASK_LIMIT,defaultOutputTokensPerAgent:MAX_OUTPUT_TOKENS,maxOutputTokensPerAgent:RETRY_OUTPUT_TOKENS},providers:{active:["cloudflare_workers_ai"],inactive:["claude","manus"]}};
+ if(path==="/manifest")return {...base,manifest_version:"1.0",name:"Orbit Forge AI Worker",description:"Public, read-only discovery manifest for the Orbit Forge staging API.",endpoints:{health:{method:"GET",path:"/health"},agents:{method:"GET",path:"/agents"},capabilities:{method:"GET",path:"/capabilities"},manifest:{method:"GET",path:"/manifest"},openapi:{method:"GET",path:"/openapi.json"},run:{method:"POST",path:"/run",authentication:"Supabase Bearer session"},repair:{method:"POST",path:"/repair",authentication:"Supabase Bearer session"}}};
+ if(path==="/openapi.json")return {openapi:"3.1.0",info:{title:"Orbit Forge AI Worker API",version:"1.0.0",description:"Read-only discovery endpoints are public. Task execution and repository repair require a valid Supabase Bearer session."},paths:{
+  "/":{get:{summary:"Service discovery",responses:{"200":{description:"Service metadata and endpoint links"}}}},
+  "/health":{get:{summary:"Worker health and model limits",responses:{"200":{description:"Worker health"}}}},
+  "/agents":{get:{summary:"List workflow agents and their capabilities",responses:{"200":{description:"Agent directory"}}}},
+  "/capabilities":{get:{summary:"List supported workflow capabilities",responses:{"200":{description:"Capability directory"}}}},
+  "/manifest":{get:{summary:"Read API discovery manifest",responses:{"200":{description:"API manifest"}}}},
+  "/run":{post:{summary:"Run the four-stage AI workflow",security:[{SupabaseBearer:[]}],responses:{"200":{description:"Workflow result"},"401":{description:"Authentication required"}}}},
+  "/repair":{post:{summary:"Create a guarded repair branch",security:[{SupabaseBearer:[]}],responses:{"200":{description:"Repair branch result"},"401":{description:"Authentication required"},"422":{description:"Repair rejected"}}}}
+ },components:{securitySchemes:{SupabaseBearer:{type:"http",scheme:"bearer",bearerFormat:"Supabase access token"}}}};
+ return null;
+}
 export function extractText(value,depth=0){
  if(depth>12||value==null)return "";
  if(typeof value==="string"){
@@ -353,8 +383,9 @@ export default{async fetch(request,env,ctx){
  const url=new URL(request.url),origin=request.headers.get("Origin")||"";
  if(request.method==="OPTIONS"){if(!isAllowedOrigin(origin))return new Response(null,{status:403});return new Response(null,{status:204,headers:{"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Methods":"POST, OPTIONS, GET","Access-Control-Allow-Headers":"Content-Type, Authorization","Access-Control-Max-Age":"86400","Vary":"Origin"}});}
  if(origin&&!isAllowedOrigin(origin))return json({error:"Origin not allowed"},403,origin);
- if(url.pathname==="/health"&&request.method==="GET")return json({status:"ready",engine:"Cloudflare Workers AI",model:MODEL,agents:["planner","specialist","reviewer","coordinator"],dailyTaskLimit:DAILY_TASK_LIMIT,dailyUserTaskLimit:DAILY_USER_TASK_LIMIT,defaultOutputTokensPerAgent:MAX_OUTPUT_TOKENS,maxOutputTokensPerAgent:RETRY_OUTPUT_TOKENS,paidProvidersEnabled:false},200,origin);
- if((url.pathname!=="/run"&&url.pathname!=="/repair")||request.method!=="POST")return json({error:"Not found"},404,origin);
+ if(request.method==="GET"&&url.pathname==="/health")return json({status:"ready",engine:"Cloudflare Workers AI",model:MODEL,agents:AGENT_DIRECTORY.map(agent=>agent.id),dailyTaskLimit:DAILY_TASK_LIMIT,dailyUserTaskLimit:DAILY_USER_TASK_LIMIT,defaultOutputTokensPerAgent:MAX_OUTPUT_TOKENS,maxOutputTokensPerAgent:RETRY_OUTPUT_TOKENS,paidProvidersEnabled:false},200,origin);
+ if(request.method==="GET"){const discovery=getDiscoveryPayload(url.pathname);if(discovery)return json(discovery,200,origin);}
+ if((url.pathname!=="/run"&&url.pathname!=="/repair")||request.method!=="POST")return json({error:"Not found",availableEndpoints:["/","/health","/agents","/capabilities","/manifest","/openapi.json","/run","/repair"]},404,origin);
  const authorization=request.headers.get("Authorization")||"";
  if(!authorization.startsWith("Bearer "))return json({error:"A signed-in Supabase session is required."},401,origin);
  const authResponse=await fetch(env.SUPABASE_URL+"/auth/v1/user",{headers:{"apikey":env.SUPABASE_ANON_KEY,"Authorization":authorization}});
