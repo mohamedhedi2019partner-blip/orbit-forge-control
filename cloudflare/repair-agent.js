@@ -85,13 +85,17 @@ async function githubRequest(path, token, method = "GET", body) {
     ...(body ? { body: JSON.stringify(body) } : {}),
     signal: AbortSignal.timeout(15000),
   });
+  const rawErrorBody = response.ok ? "" : await response.clone().text().catch(() => "");
   const data = await response.json().catch(() => null);
   if (!response.ok) {
-    const reason = typeof data?.message === "string"
-      ? data.message.replace(/[^a-zA-Z0-9 _.,:-]/g, "").slice(0, 120)
-      : "no_github_message";
+    const bodyMessage = typeof data?.message === "string" ? data.message : rawErrorBody;
+    const reason = bodyMessage
+      ? bodyMessage.replace(/[^a-zA-Z0-9 _.,:-]/g, "").replace(/\s+/g, " ").slice(0, 160)
+      : "empty_error_body";
     const endpoint = path.split("?")[0].replace(/^\/repos\/[^/]+\/[^/]+/, "");
-    throw new Error("github_http_" + response.status + ":" + method + ":" + endpoint + ":" + reason);
+    const remaining = response.headers.get("x-ratelimit-remaining") || "unknown";
+    const requestId = response.headers.get("x-github-request-id") || "unknown";
+    throw new Error("github_http_" + response.status + ":" + method + ":" + endpoint + ":" + reason + ":rate_remaining_" + remaining + ":request_" + requestId);
   }
   return data;
 }
