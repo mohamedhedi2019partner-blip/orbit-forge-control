@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
-import { ALLOWED_ORIGINS, corsHeadersFor, reply, validatePrompt } from "../_shared/http.ts";
+import { isAllowedOrigin, corsHeadersFor, reply, validatePrompt } from "../_shared/http.ts";
 import { persistCompletedAgentTasks, persistFailedAgentTasks } from "../_shared/agent-task-ledger.ts";
 
 const WORKER_URL = "https://orbit-forge-ai-staging-20261212.mohamedhedi2019partner.workers.dev/run";
@@ -32,9 +32,9 @@ function safeAiDiagnostic(value: unknown): Record<string, unknown> | null {
 
 Deno.serve(async (req: Request) => {
   const origin = req.headers.get("Origin");
-  if (origin && !ALLOWED_ORIGINS.has(origin)) return new Response(null, { status: 403 });
+  if (origin && !isAllowedOrigin(origin)) return new Response(null, { status: 403 });
   if (req.method === "OPTIONS") {
-    if (!origin || !ALLOWED_ORIGINS.has(origin)) return new Response(null, { status: 403 });
+    if (!origin || !isAllowedOrigin(origin)) return new Response(null, { status: 403 });
     return new Response(null, { status: 204, headers: corsHeadersFor(origin) });
   }
   if (req.method !== "POST") return reply(405, { error: "method_not_allowed" }, origin);
