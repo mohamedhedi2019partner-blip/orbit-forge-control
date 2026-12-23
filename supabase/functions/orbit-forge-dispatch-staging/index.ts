@@ -5,6 +5,7 @@ import { ALLOWED_ORIGINS, corsHeadersFor, reply, validatePrompt } from "../_shar
 import { persistCompletedAgentTasks, persistFailedAgentTasks } from "../_shared/agent-task-ledger.ts";
 
 const WORKER_URL = "https://orbit-forge-ai-staging-20261212.mohamedhedi2019partner.workers.dev/run";
+const WORKER_REPAIR_URL = "https://orbit-forge-ai-staging-20261212.mohamedhedi2019partner.workers.dev/repair";
 
 function safeAiDiagnostic(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -70,7 +71,7 @@ Deno.serve(async (req: Request) => {
       })
     : null;
 
-  let body: { prompt?: unknown; workflow_id?: unknown };
+  let body: { prompt?: unknown; workflow_id?: unknown; action?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -80,6 +81,39 @@ Deno.serve(async (req: Request) => {
   const prompt = validatePrompt(body.prompt);
   if (!prompt) {
     return reply(400, { error: "prompt_must_be_1_to_3000_characters" }, origin);
+  }
+
+  // Repair requests are proxied server-to-server to avoid browser-to-Worker CORS failures.
+  // The signed-in user's original bearer token is forwarded; the Worker revalidates it.
+  if (body.action === "repair") {
+    try {
+      const repairResponse = await fetch(WORKER_REPAIR_URL, {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ prompt }),
+        signal: AbortSignal.timeout(120000),
+      });
+      const repairPayload = await repairResponse.json().catch(() => null);
+      if (!repairPayload || typeof repairPayload !== "object") {
+        return reply(502, {
+          success: false,
+          error: "invalid_repair_worker_response",
+          message: "وصل رد غير مفهوم من خدمة إصلاح الكود.",
+        }, origin);
+      }
+      return reply(repairResponse.ok ? 200 : repairResponse.status, repairPayload, origin);
+    } catch (error) {
+      const reason = error instanceof Error ? error.name : "unknown_error";
+      console.error("Staging repair proxy failed", { reason });
+      return reply(502, {
+        success: false,
+        error: "repair_worker_unavailable",
+        message: "تعذّر الوصول إلى خدمة إصلاح الكود. لم يتم تغيير أي فرع.",
+      }, origin);
+    }
   }
 
   const workflowId = typeof body.workflow_id === "string" ? body.workflow_id : null;

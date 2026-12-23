@@ -162,13 +162,14 @@ function RunPage() {
     setRepairError("");
     setRepairResult(null);
     try {
-      const response = await fetch("https://orbit-forge-ai-staging-20261212.mohamedhedi2019partner.workers.dev/repair", {
+      const response = await fetch(DISPATCH_URL, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          apikey: supabase.supabaseKey,
           Authorization: "Bearer " + session.access_token,
         },
-        body: JSON.stringify({ prompt: prompt.trim() }),
+        body: JSON.stringify({ prompt: prompt.trim(), action: "repair" }),
       });
       const data = (await response.json()) as RepairResponse;
       if (!response.ok || data.success !== true) {
