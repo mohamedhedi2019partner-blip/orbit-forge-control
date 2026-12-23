@@ -207,6 +207,13 @@ describe("deployed Worker pure helpers", () => {
     expect(getLanguageFailure("تم إعداد الواجهة بالعربية والفرنسية، مع قسم Products وسلة Cart.", prompt)).toBeNull();
   });
 
+  it("recognizes the exact bilingual language wording used in the Auto Accessoires TN task", async () => {
+    const { getRequestedLanguage, getLanguageFailure } = await loadWorkerUtilities();
+    const prompt = "أنشئ منصة تجارة إلكترونية احترافية. المطلوب: واجهة عصرية وجذابة بالعربية والفرنسية.";
+    expect(getRequestedLanguage(prompt)).toBeNull();
+    expect(getLanguageFailure("تم إعداد الواجهة بالعربية مع صفحات Produits et Panier بالفرنسية.", prompt)).toBeNull();
+  });
+
   it("still enforces Arabic when the user explicitly asks for an Arabic answer", async () => {
     const { getRequestedLanguage, getLanguageFailure } = await loadWorkerUtilities();
     const prompt = "أجب بالعربية فقط: explain how the shopping cart works.";
