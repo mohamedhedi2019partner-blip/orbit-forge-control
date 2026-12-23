@@ -317,9 +317,14 @@ export function validateAgentOutput(result,minChars=12){
 }
 export function getRequestedLanguage(taskPrompt){
  const prompt=String(taskPrompt||"").toLowerCase();
+ // A bilingual product/interface requirement is not an instruction to write
+ // the workflow's final explanation in only one of those languages.
+ const bilingualInterface=/(?:واجهة|موقع|صفحة|متجر|تطبيق)[^\\n]{0,120}بالعربية[^\\n]{0,30}الفرنسية/u.test(prompt)||
+  /(?:واجهة|موقع|صفحة|متجر|تطبيق)[^\\n]{0,120}بالفرنسية[^\\n]{0,30}العربية/u.test(prompt);
+ if(bilingualInterface)return null;
  if(/\b(?:en français|en langue française|réponds? en français|rédige(?:r)?[^.\n]{0,50}en français|écris?[^.\n]{0,50}en français|en francais)\b/u.test(prompt))return "French";
  if(/\b(?:in english|write in english|answer in english|respond in english)\b/i.test(prompt))return "English";
- if(/(?:بالعربية|بالعربي|اكتب بالعربية|أجب بالعربية)/u.test(prompt))return "Arabic";
+ if(/(?:أجب\s+(?:لي\s+)?(?:فقط\s+)?بالعربية|اكتب\s+(?:الإجابة|الجواب|الرد|النص)?\s*(?:فقط\s+)?بالعربية|رد\s+بالعربية|جاوب\s+بالعربية|باللغة العربية فقط)/u.test(prompt))return "Arabic";
  return null;
 }
 export function getLanguageFailure(answer,taskPrompt=""){
