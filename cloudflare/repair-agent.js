@@ -78,6 +78,7 @@ async function githubRequest(path, token, method = "GET", body) {
     method,
     headers: {
       Accept: "application/vnd.github+json",
+      "User-Agent": "Orbit-Forge-Repair-Agent",
       Authorization: "Bearer " + token,
       "X-GitHub-Api-Version": "2022-11-28",
       ...(body ? { "Content-Type": "application/json" } : {}),
