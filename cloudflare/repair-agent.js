@@ -86,7 +86,13 @@ async function githubRequest(path, token, method = "GET", body) {
     signal: AbortSignal.timeout(15000),
   });
   const data = await response.json().catch(() => null);
-  if (!response.ok) throw new Error("github_http_" + response.status);
+  if (!response.ok) {
+    const reason = typeof data?.message === "string"
+      ? data.message.replace(/[^a-zA-Z0-9 _.,:-]/g, "").slice(0, 120)
+      : "no_github_message";
+    const endpoint = path.split("?")[0].replace(/^\/repos\/[^/]+\/[^/]+/, "");
+    throw new Error("github_http_" + response.status + ":" + method + ":" + endpoint + ":" + reason);
+  }
   return data;
 }
 
