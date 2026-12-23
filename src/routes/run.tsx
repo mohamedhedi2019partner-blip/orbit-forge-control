@@ -173,7 +173,9 @@ function RunPage() {
       });
       const data = (await response.json()) as RepairResponse;
       if (!response.ok || data.success !== true) {
-        throw new Error(data.message || data.error || "تعذّر إصلاح الكود.");
+        const diagnostic = typeof data.error === "string" ? data.error : "";
+        const message = typeof data.message === "string" ? data.message : "تعذّر إصلاح الكود.";
+        throw new Error(diagnostic ? `${message} (رمز التشخيص: ${diagnostic})` : message);
       }
       setRepairResult(data);
     } catch (cause) {
