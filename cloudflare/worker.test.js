@@ -12,7 +12,7 @@ async function loadWorkerUtilities() {
     .replace(/^export /gm, "");
   const load = new Function(
     helpers +
-      "\nreturn { isAllowedOrigin, extractText, cleanText, parseUsageCounter, isReviewApproved, isArithmeticOnlyRejection, isUnrequestedDialectOnlyRejection, isFalseDialectPositiveRejection, isSentenceCountOnlyRejection, findArithmeticErrors, getArithmeticFailure, getCorruptionReason, validateAgentOutput, buildAgentRunOptions, getAgentOutputTokenLimit, getRequestedSentenceCount, countSentences, getSentenceCountFailure, getRequestedLanguage, getLanguageFailure, maskArithmeticForReviewer, maskSentenceCountRequirementForReviewer, buildReviewerTask, MAX_OUTPUT_TOKENS, RETRY_OUTPUT_TOKENS };",
+      "\nreturn { isAllowedOrigin, extractText, cleanText, parseUsageCounter, isReviewApproved, isArithmeticOnlyRejection, isUnrequestedDialectOnlyRejection, isFalseDialectPositiveRejection, isSentenceCountOnlyRejection, findArithmeticErrors, getArithmeticFailure, getCorruptionReason, validateAgentOutput, buildAgentRunOptions, getAgentOutputTokenLimit, getRequestedSentenceCount, countSentences, getSentenceCountFailure, getRequestedLanguage, getLanguageFailure, maskArithmeticForReviewer, maskSentenceCountRequirementForReviewer, buildReviewerTask, MAX_OUTPUT_TOKENS, RETRY_OUTPUT_TOKENS, AGENT_DIRECTORY, getDiscoveryPayload };",
   );
   return load();
 }
@@ -248,5 +248,49 @@ describe("deployed Worker pure helpers", () => {
       reason: "truncated_output",
       finishReason: "length",
     });
+  });
+});
+
+
+describe("Worker discovery endpoints", () => {
+  it("publishes the four real workflow roles and their responsibilities", async () => {
+    const { AGENT_DIRECTORY, getDiscoveryPayload } = await loadWorkerUtilities();
+    expect(AGENT_DIRECTORY.map((agent) => agent.id)).toEqual(["planner", "specialist", "reviewer", "coordinator"]);
+    expect(getDiscoveryPayload("/agents").agents).toHaveLength(4);
+    expect(getDiscoveryPayload("/agents").sharedModel).toBe(true);
+    expect(getDiscoveryPayload("/agents").paidProvidersEnabled).toBe(false);
+  });
+
+  it("publishes root links and a stable read-only manifest", async () => {
+    const { getDiscoveryPayload } = await loadWorkerUtilities();
+    expect(getDiscoveryPayload("/").endpoints).toMatchObject({
+      health: "/health", agents: "/agents", capabilities: "/capabilities",
+      manifest: "/manifest", openapi: "/openapi.json", run: "/run", repair: "/repair",
+    });
+    expect(getDiscoveryPayload("/manifest").endpoints.agents).toEqual({ method: "GET", path: "/agents" });
+    expect(getDiscoveryPayload("/manifest").endpoints.repair.authentication).toContain("Bearer");
+  });
+
+  it("documents capabilities, actual provider state, and usage limits", async () => {
+    const { getDiscoveryPayload } = await loadWorkerUtilities();
+    const capabilities = getDiscoveryPayload("/capabilities");
+    expect(capabilities.capabilities.map((item) => item.agent)).toContain("reviewer");
+    expect(capabilities.providers).toEqual({ active: ["cloudflare_workers_ai"], inactive: ["claude", "manus"] });
+    expect(capabilities.limits.dailyProjectTasks).toBe(20);
+    expect(capabilities.limits.dailyTasksPerUser).toBe(10);
+  });
+
+  it("exposes an OpenAPI document for discovery and authenticated write operations", async () => {
+    const { getDiscoveryPayload } = await loadWorkerUtilities();
+    const spec = getDiscoveryPayload("/openapi.json");
+    expect(spec.openapi).toBe("3.1.0");
+    expect(spec.paths["/agents"].get).toBeDefined();
+    expect(spec.paths["/run"].post.security).toEqual([{ SupabaseBearer: [] }]);
+    expect(spec.paths["/repair"].post.security).toEqual([{ SupabaseBearer: [] }]);
+  });
+
+  it("does not advertise unknown paths", async () => {
+    const { getDiscoveryPayload } = await loadWorkerUtilities();
+    expect(getDiscoveryPayload("/not-real")).toBeNull();
   });
 });
