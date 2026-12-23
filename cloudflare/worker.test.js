@@ -200,6 +200,20 @@ describe("deployed Worker pure helpers", () => {
     expect(getLanguageFailure("احسب 17 × 23 وفسّر النتيجة", "احسب 17 × 23 وفسّر النتيجة")).toBeNull();
   });
 
+  it("does not enforce Arabic-only output for a bilingual storefront interface requirement", async () => {
+    const { getRequestedLanguage, getLanguageFailure } = await loadWorkerUtilities();
+    const prompt = "أنشئ متجرًا إلكترونيًا بواجهة عصرية بالعربية والفرنسية، مع صفحات المنتجات والسلة.";
+    expect(getRequestedLanguage(prompt)).toBeNull();
+    expect(getLanguageFailure("تم إعداد الواجهة بالعربية والفرنسية، مع قسم Products وسلة Cart.", prompt)).toBeNull();
+  });
+
+  it("still enforces Arabic when the user explicitly asks for an Arabic answer", async () => {
+    const { getRequestedLanguage, getLanguageFailure } = await loadWorkerUtilities();
+    const prompt = "أجب بالعربية فقط: explain how the shopping cart works.";
+    expect(getRequestedLanguage(prompt)).toBe("Arabic");
+    expect(getLanguageFailure("The shopping cart stores selected products and totals.", prompt)).toMatchObject({ requested: "Arabic" });
+  });
+
   it("does not mistake an ordinary French task without a language instruction for an explicit French constraint", async () => {
     const { getRequestedLanguage, getLanguageFailure } = await loadWorkerUtilities();
     expect(getRequestedLanguage("Quels sont les avantages de l’eau potable ?")).toBeNull();
