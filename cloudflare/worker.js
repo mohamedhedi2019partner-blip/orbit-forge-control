@@ -268,9 +268,9 @@ export function getCorruptionReason(s){
  for(const line of lines)counts.set(line,(counts.get(line)||0)+1);
  const repeated=[...counts.values()].reduce((sum,n)=>sum+Math.max(0,n-1),0);
  if(lines.length>=3&&repeated/lines.length>=0.6)return "repeated_content";
- const chars=normalized.replace(/\s/g,"").length;
- const unique=new Set(normalized.replace(/\s/g,"")).size;
- if(chars>500&&unique/chars<0.025)return "low_information_density";
+  // Character diversity is language-dependent: long Arabic, Chinese, and other
+  // natural-language answers can have a low unique-character ratio without repetition.
+  // Detect repeated lines above; do not classify output by raw character diversity.
  return null;
 }
 export function looksCorrupt(s){return getCorruptionReason(s)!==null;}

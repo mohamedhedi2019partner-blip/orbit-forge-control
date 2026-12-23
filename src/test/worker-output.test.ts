@@ -114,6 +114,22 @@ describe("Cloudflare Worker output validation", () => {
     expect(looksCorrupt("الخطة تبدأ بتحديد المشكلة. بعد ذلك نختبر الحل ونقيس النتيجة. إذا نجح الاختبار نعتمد الحل.")).toBe(false);
   });
 
+  it("accepts long natural Arabic output without using language-dependent character diversity", () => {
+    const sentences = [
+      "تظهر واجهة المتجر المنتجات المتاحة مع صور واضحة وأسعار بالدينار التونسي.",
+      "يمكن للزائر اختيار القسم المناسب ثم استعمال البحث للوصول إلى القطعة المطلوبة.",
+      "تحتوي صفحة المنتج على وصف مختصر ومعلومات التوافق مع موديل السيارة وسنة الصنع.",
+      "تسمح سلة المشتريات بمراجعة الكميات وتعديلها قبل إرسال الطلب إلى صاحب المتجر.",
+      "يُدخل الحريف اسمه ورقم هاتفه والولاية والعنوان حتى يتم تأكيد التوصيل معه.",
+      "تساعد لوحة الإدارة على إضافة المنتجات وتحديث المخزون ومتابعة الطلبات الجديدة.",
+      "يجب توضيح أن الصور والأسعار الحالية تجريبية وليست عروض بيع حقيقية.",
+      "تعمل الصفحات على الهاتف وتبقى الأزرار والنصوص واضحة وسهلة الاستعمال.",
+    ];
+    const longArabicAnswer = Array.from({ length: 40 }, (_, index) => sentences[index % sentences.length] + ` رقم ${index + 1}.`).join(" ");
+    expect(longArabicAnswer.length).toBeGreaterThan(1500);
+    expect(looksCorrupt(longArabicAnswer)).toBe(false);
+  });
+
   it("rejects output that echoes internal task instructions", () => {
     expect(looksCorrupt("USER TASK: اكتب الإجابة\nهذه هي الإجابة المطلوبة.")).toBe(true);
   });
