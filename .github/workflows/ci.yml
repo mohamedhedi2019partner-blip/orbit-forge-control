@@ -27,6 +27,8 @@ jobs:
         run: 'bun run lint -- --rule "prettier/prettier: off"'
       - name: Check Cloudflare Worker syntax
         run: node --check cloudflare/worker.js
+      - name: Check repository repair module syntax
+        run: node --check cloudflare/repair-agent.js
       - name: Build production app
         run: bun run build
       - name: Set up Deno
