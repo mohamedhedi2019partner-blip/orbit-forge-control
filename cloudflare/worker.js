@@ -341,6 +341,48 @@ export function getLanguageFailure(answer,taskPrompt=""){
  }
  return null;
 }
+
+export function isOpenAIManagerEnabled(env){
+ return env?.OPENAI_MANAGER_ENABLED==="true";
+}
+export function extractOpenAIResponseText(payload){
+ if(typeof payload?.output_text==="string"&&payload.output_text.trim())return payload.output_text.trim();
+ const parts=[];
+ for(const item of Array.isArray(payload?.output)?payload.output:[]){
+  for(const block of Array.isArray(item?.content)?item.content:[]){
+   if((block?.type==="output_text"||block?.type==="text")&&typeof block.text==="string"&&block.text.trim())parts.push(block.text.trim());
+  }
+ }
+ return parts.join("\n").trim();
+}
+export async function runOpenAIManager(prompt,env,fetchImpl=fetch){
+ if(!isOpenAIManagerEnabled(env))return null;
+ if(typeof env.OPENAI_API_KEY!=="string"||!env.OPENAI_API_KEY.trim())throw new Error("openai_manager_key_missing");
+ if(typeof env.OPENAI_MANAGER_MODEL!=="string"||!env.OPENAI_MANAGER_MODEL.trim())throw new Error("openai_manager_model_missing");
+ let response;
+ try{
+  response=await fetchImpl("https://api.openai.com/v1/responses",{
+   method:"POST",
+   headers:{"Authorization":"Bearer "+env.OPENAI_API_KEY,"Content-Type":"application/json"},
+   body:JSON.stringify({
+    model:env.OPENAI_MANAGER_MODEL,
+    instructions:"You are the lead manager of Orbit Forge. Analyze the user's request and return a concise, actionable plan in at most three bullet points. Do not execute code or claim that work has been completed.",
+    input:String(prompt||""),
+    max_output_tokens:512,
+    store:false
+   }),
+   signal:AbortSignal.timeout(15000)
+  });
+ }catch{
+  throw new Error("openai_manager_request_failed");
+ }
+ if(!response.ok)throw new Error("openai_manager_http_"+response.status);
+ const payload=await response.json().catch(()=>null);
+ const text=extractOpenAIResponseText(payload);
+ if(!text)throw new Error("openai_manager_empty_response");
+ return text.slice(0,5000);
+}
+
 export class UsageCounter extends DurableObject {
  constructor(ctx,env){super(ctx,env);}
  async fetch(request){
@@ -388,7 +430,7 @@ export default{async fetch(request,env,ctx){
  const url=new URL(request.url),origin=request.headers.get("Origin")||"";
  if(request.method==="OPTIONS"){if(!isAllowedOrigin(origin))return new Response(null,{status:403});return new Response(null,{status:204,headers:{"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Methods":"POST, OPTIONS, GET","Access-Control-Allow-Headers":"Content-Type, Authorization","Access-Control-Max-Age":"86400","Vary":"Origin"}});}
  if(origin&&!isAllowedOrigin(origin))return json({error:"Origin not allowed"},403,origin);
- if(request.method==="GET"&&url.pathname==="/health")return json({status:"ready",engine:"Cloudflare Workers AI",model:MODEL,agents:AGENT_DIRECTORY.map(agent=>agent.id),dailyTaskLimit:DAILY_TASK_LIMIT,dailyUserTaskLimit:DAILY_USER_TASK_LIMIT,defaultOutputTokensPerAgent:MAX_OUTPUT_TOKENS,maxOutputTokensPerAgent:RETRY_OUTPUT_TOKENS,paidProvidersEnabled:false},200,origin);
+ if(request.method==="GET"&&url.pathname==="/health")return json({status:"ready",engine:isOpenAIManagerEnabled(env)?"OpenAI Responses API + Cloudflare Workers AI":"Cloudflare Workers AI",model:MODEL,openAIManagerEnabled:isOpenAIManagerEnabled(env),openAIManagerConfigured:Boolean(env.OPENAI_API_KEY&&env.OPENAI_MANAGER_MODEL),openAIManagerModel:env.OPENAI_MANAGER_MODEL||null,agents:AGENT_DIRECTORY.map(agent=>agent.id),dailyTaskLimit:DAILY_TASK_LIMIT,dailyUserTaskLimit:DAILY_USER_TASK_LIMIT,defaultOutputTokensPerAgent:MAX_OUTPUT_TOKENS,maxOutputTokensPerAgent:RETRY_OUTPUT_TOKENS,paidProvidersEnabled:isOpenAIManagerEnabled(env)},200,origin);
  if(request.method==="GET"){const discovery=getDiscoveryPayload(url.pathname);if(discovery)return json(discovery,200,origin);}
  if((url.pathname!=="/run"&&url.pathname!=="/repair")||request.method!=="POST")return json({error:"Not found",availableEndpoints:["/","/health","/agents","/capabilities","/manifest","/openapi.json","/run","/repair"]},404,origin);
  const authorization=request.headers.get("Authorization")||"";
@@ -498,7 +540,8 @@ export default{async fetch(request,env,ctx){
  try{
   const plannerStartedAt=new Date().toISOString();
   activeAgent={name:"Planner",startedAt:plannerStartedAt};
-  const planner=await runAgent("Planner","Give a plan in at most 3 short bullet points. Do not write generic success criteria.", "",20);
+  const openAIPlan=await runOpenAIManager(prompt,env);
+  const planner=openAIPlan||await runAgent("Planner","Give a plan in at most 3 short bullet points. Do not write generic success criteria.", "",20);
   const plannerCompletedAt=new Date().toISOString();
   completedAgents.push({name:"Planner",result:planner,startedAt:plannerStartedAt,completedAt:plannerCompletedAt});
   activeAgent=null;
@@ -594,6 +637,6 @@ export default{async fetch(request,env,ctx){
   completedAgents.push({name:"Coordinator",result:final,startedAt:coordinatorStartedAt,completedAt:coordinatorCompletedAt});
   activeAgent=null;
   await finalizeReservation("commit");
-  return json({success:true,engine:"Cloudflare Workers AI",model:MODEL,taskId:crypto.randomUUID(),agents:completedAgents,final,usage:{agentCalls:4,defaultOutputTokensPerAgent:MAX_OUTPUT_TOKENS,maxOutputTokensPerAgent:RETRY_OUTPUT_TOKENS,dailyTaskLimit:DAILY_USER_TASK_LIMIT,dailyTasksUsed:reservedUsage,dailyProjectTaskLimit:DAILY_TASK_LIMIT,dailyProjectTasksUsed:reservedProjectUsage,freeAllocationGuard:"No Gemini, Manus, or paid external provider calls.",retryAttempts:retryCount}},200,origin);
+  return json({success:true,engine:isOpenAIManagerEnabled(env)?"OpenAI Responses API + Cloudflare Workers AI":"Cloudflare Workers AI",model:MODEL,openAIManagerEnabled:isOpenAIManagerEnabled(env),openAIManagerModel:isOpenAIManagerEnabled(env)?env.OPENAI_MANAGER_MODEL:null,taskId:crypto.randomUUID(),agents:completedAgents,final,usage:{agentCalls:4,defaultOutputTokensPerAgent:MAX_OUTPUT_TOKENS,maxOutputTokensPerAgent:RETRY_OUTPUT_TOKENS,dailyTaskLimit:DAILY_USER_TASK_LIMIT,dailyTasksUsed:reservedUsage,dailyProjectTaskLimit:DAILY_TASK_LIMIT,dailyProjectTasksUsed:reservedProjectUsage,freeAllocationGuard:"No Gemini, Manus, or paid external provider calls.",retryAttempts:retryCount}},200,origin);
  }catch(error){await finalizeReservation("release");if(!failedAgent&&activeAgent)failedAgent={...activeAgent,completedAt:new Date().toISOString()};const incidentId=crypto.randomUUID();const failure=getWorkflowFailure(error,failureStage,failureAiDiagnostic);console.error("AI workflow failed",{incidentId,...failure});return json({success:false,error:"The AI task could not be completed.",incidentId,...failure,model:MODEL,agents:completedAgents,failedAgent,usage:{dailyTaskLimit:DAILY_USER_TASK_LIMIT,dailyProjectTaskLimit:DAILY_TASK_LIMIT,dailyTasksUsed:0,retryAttempts:retryCount}},502,origin);}
 }};
