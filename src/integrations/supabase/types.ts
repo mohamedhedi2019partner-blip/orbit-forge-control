@@ -45,6 +45,121 @@ export type Database = {
         }
         Relationships: []
       }
+      agent_task_events: {
+        Row: {
+          created_at: string
+          details: NonNullable<Json>
+          event_type: string
+          from_status: string | null
+          id: string
+          task_id: string
+          to_status: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          details?: NonNullable<Json>
+          event_type: string
+          from_status?: string | null
+          id?: string
+          task_id: string
+          to_status?: string | null
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          details?: NonNullable<Json>
+          event_type?: string
+          from_status?: string | null
+          id?: string
+          task_id?: string
+          to_status?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agent_task_events_task_id_fkey"
+            columns: ["task_id"]
+            isOneToOne: false
+            referencedRelation: "agent_tasks"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      agent_tasks: {
+        Row: {
+          attempt: number
+          completed_at: string | null
+          created_at: string
+          error: Json | null
+          id: string
+          input: NonNullable<Json>
+          model: string | null
+          output: Json | null
+          parent_task_id: string | null
+          provider: string
+          role: string
+          started_at: string | null
+          status: string
+          updated_at: string
+          user_id: string
+          workflow_run_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          attempt?: number
+          completed_at?: string | null
+          created_at?: string
+          error?: Json | null
+          id?: string
+          input?: NonNullable<Json>
+          model?: string | null
+          output?: Json | null
+          parent_task_id?: string | null
+          provider: string
+          role: string
+          started_at?: string | null
+          status?: string
+          updated_at?: string
+          user_id: string
+          workflow_run_id?: string | null
+        }
+        Update: {
+          attempt?: number
+          completed_at?: string | null
+          created_at?: string
+          error?: Json | null
+          id?: string
+          input?: NonNullable<Json>
+          model?: string | null
+          output?: Json | null
+          parent_task_id?: string | null
+          provider?: string
+          role?: string
+          started_at?: string | null
+          status?: string
+          updated_at?: string
+          user_id?: string
+          workflow_run_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agent_tasks_parent_task_id_fkey"
+            columns: ["parent_task_id"]
+            isOneToOne: false
+            referencedRelation: "agent_tasks"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "agent_tasks_workflow_run_id_fkey"
+            columns: ["workflow_run_id"]
+            isOneToOne: false
+            referencedRelation: "workflow_runs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       integration_connections: {
         Row: {
           account_label: string | null
@@ -179,7 +294,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      persist_agent_task_ledger: {
+        Args: { p_events: Json; p_tasks: Json }
+        Returns: boolean
+      }
     }
     Enums: {
       [_ in never]: never

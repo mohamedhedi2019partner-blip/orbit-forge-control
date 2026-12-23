@@ -34,16 +34,6 @@ function readBrokerReply(data: unknown, requestId: string): BrokerReply | null {
   };
 }
 
-/** Accept broker replies only from the actual parent window and an allowed editor origin. */
-export function isTrustedBrokerMessageSource(
-  source: MessageEventSource | null,
-  parentWindow: Window,
-  origin: string,
-  allowedOrigins: readonly string[],
-): boolean {
-  return source === parentWindow && allowedOrigins.includes(origin);
-}
-
 /** Undefined when the browser blocks storage, so Supabase keeps the session in memory. */
 function safeLocalStorage(): Storage | undefined {
   try {
@@ -91,7 +81,7 @@ export function brokeredPreviewStorage(): PreviewAuthStorage | undefined {
     ? [ancestor]
     : (dev ? ['https://lovable.dev', 'http://localhost:3000'] : ['https://lovable.dev']);
   const TIMEOUT = 2000;
-  const newId = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
+  const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
 
   const request = (type: BrokerRequestType, key: string, value?: string): Promise<BrokerReply | null> =>
     new Promise((resolve) => {
@@ -105,7 +95,7 @@ export function brokeredPreviewStorage(): PreviewAuthStorage | undefined {
         resolve(reply);
       };
       const onMessage = (e: MessageEvent<unknown>) => {
-        if (!isTrustedBrokerMessageSource(e.source, parentWindow, e.origin, editorOrigins)) return;
+        if (e.source !== parentWindow || !editorOrigins.includes(e.origin)) return;
         const reply = readBrokerReply(e.data, requestId);
         if (reply) finish(reply);
       };
