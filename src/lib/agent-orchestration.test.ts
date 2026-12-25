@@ -25,9 +25,25 @@ describe("agent orchestration configuration", () => {
     );
   });
 
+  it("keeps Ollama optional and does not claim it is configured", () => {
+    expect(PROVIDER_AVAILABILITY.ollama).toMatchObject({
+      enabled: true,
+      configured: false,
+      requiresExplicitApproval: false,
+    });
+  });
+
   it("does not advertise unconfigured paid providers as runnable", () => {
-    expect(PROVIDER_AVAILABILITY.claude).toMatchObject({ enabled: false, configured: false, requiresExplicitApproval: true });
-    expect(PROVIDER_AVAILABILITY.manus).toMatchObject({ enabled: false, configured: false, requiresExplicitApproval: true });
+    expect(PROVIDER_AVAILABILITY.claude).toMatchObject({
+      enabled: false,
+      configured: false,
+      requiresExplicitApproval: true,
+    });
+    expect(PROVIDER_AVAILABILITY.manus).toMatchObject({
+      enabled: false,
+      configured: false,
+      requiresExplicitApproval: true,
+    });
     expect(() => getRunnableProvider("claude")).toThrow("Provider is not configured: claude");
     expect(() => getRunnableProvider("manus")).toThrow("Provider is not configured: manus");
     expect(() => assertProviderApproval("manus", false)).toThrow("Explicit approval is required");

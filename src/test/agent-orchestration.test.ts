@@ -42,21 +42,28 @@ describe("agent orchestration contracts", () => {
         configured: true,
       },
     };
-    expect(getWorkflowProviderMode([
-      { role: "planner", provider: "cloudflare_workers_ai", model: "glm" },
-      { role: "specialist", provider: "claude", model: "claude-sonnet" },
-    ], configured)).toBe("multi_provider");
-    expect(AGENT_PROVIDERS).toEqual(["cloudflare_workers_ai", "claude", "manus"]);
+    expect(
+      getWorkflowProviderMode(
+        [
+          { role: "planner", provider: "cloudflare_workers_ai", model: "glm" },
+          { role: "specialist", provider: "claude", model: "claude-sonnet" },
+        ],
+        configured,
+      ),
+    ).toBe("multi_provider");
+    expect(AGENT_PROVIDERS).toEqual(["ollama", "cloudflare_workers_ai", "claude", "manus"]);
   });
 
   it("ignores providers that are not actually configured", () => {
-    expect(getWorkflowProviderMode([
-      { role: "specialist", provider: "claude", model: "claude-sonnet" },
-    ])).toBe("unconfigured");
-    expect(getWorkflowProviderMode([
-      { role: "planner", provider: "cloudflare_workers_ai", model: "glm" },
-      { role: "specialist", provider: "claude", model: "claude-sonnet" },
-    ])).toBe("single_provider");
+    expect(
+      getWorkflowProviderMode([{ role: "specialist", provider: "claude", model: "claude-sonnet" }]),
+    ).toBe("unconfigured");
+    expect(
+      getWorkflowProviderMode([
+        { role: "planner", provider: "cloudflare_workers_ai", model: "glm" },
+        { role: "specialist", provider: "claude", model: "claude-sonnet" },
+      ]),
+    ).toBe("single_provider");
   });
 
   it("allows only explicit task lifecycle transitions", () => {

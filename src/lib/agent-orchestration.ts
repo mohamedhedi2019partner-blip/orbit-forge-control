@@ -1,16 +1,11 @@
 export const AGENT_ROLES = ["planner", "specialist", "reviewer", "coordinator"] as const;
 export type AgentRole = (typeof AGENT_ROLES)[number];
 
-export const AGENT_PROVIDERS = ["cloudflare_workers_ai", "claude", "manus"] as const;
+export const AGENT_PROVIDERS = ["ollama", "cloudflare_workers_ai", "claude", "manus"] as const;
 export type AgentProvider = (typeof AGENT_PROVIDERS)[number];
 
 export type AgentTaskStatus =
-  | "queued"
-  | "in_progress"
-  | "awaiting_approval"
-  | "completed"
-  | "failed"
-  | "cancelled";
+  "queued" | "in_progress" | "awaiting_approval" | "completed" | "failed" | "cancelled";
 
 export interface AgentAssignment {
   role: AgentRole;
@@ -19,12 +14,7 @@ export interface AgentAssignment {
 }
 
 export type JsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | JsonValue[]
-  | { [key: string]: JsonValue };
+  string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
 export interface AgentTaskRecord {
   id: string;
@@ -78,6 +68,13 @@ export interface ProviderAvailability {
  * Never enable a provider merely because its name appears in configuration.
  */
 export const PROVIDER_AVAILABILITY: Record<AgentProvider, ProviderAvailability> = {
+  ollama: {
+    id: "ollama",
+    enabled: true,
+    configured: false,
+    requiresExplicitApproval: false,
+    note: "مزود محلي اختياري عبر Ollama على الجهاز؛ يحتاج خادمًا فعليًا ونموذجًا مثبتًا.",
+  },
   cloudflare_workers_ai: {
     id: "cloudflare_workers_ai",
     enabled: true,
@@ -110,17 +107,11 @@ const ALLOWED_TRANSITIONS: Record<AgentTaskStatus, readonly AgentTaskStatus[]> =
   cancelled: [],
 };
 
-export function canTransitionTask(
-  current: AgentTaskStatus,
-  next: AgentTaskStatus,
-): boolean {
+export function canTransitionTask(current: AgentTaskStatus, next: AgentTaskStatus): boolean {
   return ALLOWED_TRANSITIONS[current].includes(next);
 }
 
-export function transitionTask(
-  current: AgentTaskStatus,
-  next: AgentTaskStatus,
-): AgentTaskStatus {
+export function transitionTask(current: AgentTaskStatus, next: AgentTaskStatus): AgentTaskStatus {
   if (!canTransitionTask(current, next)) {
     throw new Error(`Invalid agent task transition: ${current} -> ${next}`);
   }
@@ -132,10 +123,7 @@ export function transitionTask(
  * fallback to a paid provider and no silent substitution of one provider
  * for another.
  */
-export function assertProviderApproval(
-  provider: AgentProvider,
-  explicitlyApproved: boolean,
-): void {
+export function assertProviderApproval(provider: AgentProvider, explicitlyApproved: boolean): void {
   if (PROVIDER_AVAILABILITY[provider].requiresExplicitApproval && !explicitlyApproved) {
     throw new Error(`Explicit approval is required for provider: ${provider}`);
   }
@@ -151,7 +139,9 @@ export function getRunnableProvider(provider: AgentProvider): ProviderAvailabili
 
 export function getWorkflowProviderMode(
   assignments: readonly AgentAssignment[],
-  availabilityByProvider: Readonly<Record<AgentProvider, ProviderAvailability>> = PROVIDER_AVAILABILITY,
+  availabilityByProvider: Readonly<
+    Record<AgentProvider, ProviderAvailability>
+  > = PROVIDER_AVAILABILITY,
 ): "multi_provider" | "single_provider" | "unconfigured" {
   const runnableProviders = new Set<AgentProvider>();
   for (const assignment of assignments) {
