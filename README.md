@@ -5,7 +5,9 @@ Orbit Forge Control is a web dashboard for coordinating a four-stage AI workflow
 ## Current architecture
 
 - **Frontend:** TanStack Start, React, TypeScript, and Tailwind CSS.
-- **AI workflow:** Four sequential roles — Planner, Specialist, Reviewer, and Coordinator — use one Cloudflare Workers AI model per environment. They are not four independent AI providers.
+- **AI workflow:** Four sequential roles — Planner, Specialist, Reviewer, and Coordinator — share the selected model. `/run` defaults to local Ollama; Cloudflare Workers AI is available only when explicitly selected and signed in. The local roles call Ollama's `/api/chat` directly from the browser and do not send prompts to the Cloudflare dispatch service. On a private IPv4 app URL, `/run` targets the same host's port `11434`; Ollama must separately be configured to accept trusted-LAN requests and the page origin, and the app does not change firewall or Ollama settings.
+- **Local assistant data:** Projects, tasks, short memory, and the last 50 local run records are stored in this browser's `localStorage`. Local context is passed only to the selected Ollama host; it is not synchronized to Supabase. JSON import validates record shapes and is limited to 1 MB. Clearing browser data removes the local copy, so export anything that must be kept.
+- **Council quality gate:** Ollama stages have a five-minute timeout, one retry per request, and stage timings. Reviewer and Coordinator responses must be valid JSON; the final result is not marked complete when required output checks fail. A bounded Coordinator correction may restore omitted local facts. Local runs appear in browser-only history, not the cloud workflow ledger.
 - **Production AI Worker:** `orbit-forge-ai`, currently using `@cf/zai-org/glm-4.7-flash`.
 - **Staging AI Worker:** `orbit-forge-ai-staging-20261212`, currently using `@cf/google/gemma-4-26b-a4b-it`.
 - **Authentication and persistence:** Supabase Auth and Postgres. Workflow history, agent tasks, agent task events, and activity logs are stored in Supabase.
@@ -64,8 +66,8 @@ bun run dev
 - `/` — overview
 - `/integrations` — integration connection status and setup notes
 - `/workflows` — planned workflow overview
-- `/run` — Google sign-in and execution of the four-stage AI workflow
-- `/activity` — persisted workflow and agent activity history
+- `/run` — local Ollama execution by default; Google sign-in is required only for the explicit Cloudflare option
+- `/activity` — cloud-persisted workflow history and browser-local Ollama history
 - `/setup` — Google OAuth setup guidance
 
 ## Operational notes

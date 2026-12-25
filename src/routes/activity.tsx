@@ -5,6 +5,7 @@ import { integrationName, type ActivityEvent } from "@/lib/hub-data";
 import { supabase } from "@/integrations/supabase/client";
 import { getOutputValidationSummary } from "@/lib/activity-diagnostics";
 import { agentEventLabel, agentRoleLabel, agentStatusLabel, summarizeAgentTaskEvents, toAgentTaskDisplayRows } from "@/lib/agent-ledger-display";
+import { loadLocalAssistantState, type LocalRunRecord } from "@/lib/local-assistant-store";
 
 type AgentTaskHistoryItem = ReturnType<typeof toAgentTaskDisplayRows>[number];
 
@@ -58,6 +59,14 @@ function ActivityPage() {
   const [loading, setLoading] = useState(true);
   const [hasSession, setHasSession] = useState<boolean | null>(null);
   const [loadError, setLoadError] = useState("");
+  const [localRuns, setLocalRuns] = useState<LocalRunRecord[]>([]);
+
+  useEffect(() => {
+    const refreshLocalHistory = () => setLocalRuns(loadLocalAssistantState().history);
+    refreshLocalHistory();
+    window.addEventListener("storage", refreshLocalHistory);
+    return () => window.removeEventListener("storage", refreshLocalHistory);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -197,6 +206,62 @@ function ActivityPage() {
           : hasSession === true && !loadError && realEvents.length === 0
             ? <EmptyState title="لا توجد أحداث حقيقية بعد">ستظهر هنا بعد تنفيذ نشاط مسجّل.</EmptyState>
             : hasSession === true && !loadError ? <EventList events={realEvents} /> : null}
+      </section>
+
+      <section className="mb-8">
+        <h2 className="mb-3 text-lg font-semibold">تشغيلات Ollama المحلية</h2>
+        {localRuns.length === 0 ? (
+          <EmptyState title="لا توجد تشغيلات محلية بعد">
+            ستظهر هنا نتائج Ollama المحفوظة في هذا المتصفح فقط.
+          </EmptyState>
+        ) : (
+          <ul className="space-y-3">
+            {[...localRuns].reverse().map((run) => (
+              <li key={run.id} className="rounded-xl border border-border bg-card p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm font-semibold">
+                    {run.success ? "اكتملت محليًا" : "لم تكتمل محليًا"}
+                  </p>
+                  <span className="text-xs text-muted-foreground" dir="ltr">
+                    {new Date(run.createdAt).toLocaleString()}
+                  </span>
+                </div>
+                <p className="mt-2 whitespace-pre-wrap text-sm">{run.prompt}</p>
+                <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">{run.final}</p>
+                <p className="mt-2 text-xs text-muted-foreground" dir="ltr">
+                  Ollama · {run.model}
+                </p>
+                {run.stageTimings.length > 0 && (
+                  <p className="mt-1 text-xs text-muted-foreground" dir="ltr">
+                    {run.stageTimings
+                      .map(
+                        (stage) =>
+                          `${stage.role} ${stage.attempt > 1 ? `#${stage.attempt} ` : ""}${(stage.durationMs / 1000).toFixed(1)}s`,
+                      )
+                      .join(" · ")}
+                  </p>
+                )}
+                {run.agents.length > 0 && (
+                  <details className="mt-3 border-t border-border pt-3">
+                    <summary className="cursor-pointer text-sm font-medium">مراحل الفريق</summary>
+                    <div className="mt-2 space-y-3">
+                      {run.agents.map((agent) => (
+                        <div key={agent.name}>
+                          <p className="text-xs font-semibold">
+                            {agent.name} · {(agent.durationMs / 1000).toFixed(1)} ث
+                          </p>
+                          <p className="mt-1 whitespace-pre-wrap text-sm text-muted-foreground">
+                            {agent.result}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </details>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       <section className="mb-8">
