@@ -76,6 +76,40 @@ describe("Ollama provider", () => {
     expect(status.models.map((model) => model.name)).toEqual(["qwen3:4b"]);
   });
 
+  it("explains when a phone cannot reach the same-origin Ollama proxy", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+
+    await expect(
+      runOllamaCouncil("Answer briefly.", "qwen3:4b", { host: "/api/ollama" }),
+    ).rejects.toThrow("تعذّر الوصول إلى وسيط Ollama على الكمبيوتر");
+  });
+
+  it("does not retry a model-not-found response", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ error: "model not found" }), { status: 404 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      runOllamaCouncil("Answer briefly.", "missing-model", { host: "/api/ollama" }),
+    ).rejects.toThrow("لم يجد Ollama النموذج");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a refused local Ollama connection without retrying", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ error: "Local Ollama is unavailable.", code: "ECONNREFUSED" }), {
+        status: 502,
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      runOllamaCouncil("Answer briefly.", "qwen3:4b", { host: "/api/ollama" }),
+    ).rejects.toThrow("رفض Ollama الاتصال على 127.0.0.1:11434");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("passes project and task context through all real Council stages", async () => {
     const responses = [
       "خطة عربية: راجع ذاكرة المشروع وأنجز المهمة.",

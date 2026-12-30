@@ -15,6 +15,7 @@ import { Route as IntegrationsRouteImport } from './routes/integrations'
 import { Route as RunRouteImport } from './routes/run'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as WorkflowsRouteImport } from './routes/workflows'
+import { Route as ApiOllamaRouteImport } from './routes/api.ollama'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -46,6 +47,11 @@ const WorkflowsRoute = WorkflowsRouteImport.update({
   path: '/workflows',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiOllamaRoute = ApiOllamaRouteImport.update({
+  id: '/api/ollama',
+  path: '/api/ollama',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -54,6 +60,7 @@ export interface FileRoutesByFullPath {
   '/run': typeof RunRoute
   '/setup': typeof SetupRoute
   '/workflows': typeof WorkflowsRoute
+  '/api/ollama': typeof ApiOllamaRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -62,6 +69,7 @@ export interface FileRoutesByTo {
   '/run': typeof RunRoute
   '/setup': typeof SetupRoute
   '/workflows': typeof WorkflowsRoute
+  '/api/ollama': typeof ApiOllamaRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -71,13 +79,27 @@ export interface FileRoutesById {
   '/run': typeof RunRoute
   '/setup': typeof SetupRoute
   '/workflows': typeof WorkflowsRoute
+  '/api/ollama': typeof ApiOllamaRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/activity' | '/integrations' | '/run' | '/setup' | '/workflows'
+    | '/'
+    | '/activity'
+    | '/integrations'
+    | '/run'
+    | '/setup'
+    | '/workflows'
+    | '/api/ollama'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/activity' | '/integrations' | '/run' | '/setup' | '/workflows'
+  to:
+    | '/'
+    | '/activity'
+    | '/integrations'
+    | '/run'
+    | '/setup'
+    | '/workflows'
+    | '/api/ollama'
   id:
     | '__root__'
     | '/'
@@ -86,6 +108,7 @@ export interface FileRouteTypes {
     | '/run'
     | '/setup'
     | '/workflows'
+    | '/api/ollama'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -95,6 +118,7 @@ export interface RootRouteChildren {
   RunRoute: typeof RunRoute
   SetupRoute: typeof SetupRoute
   WorkflowsRoute: typeof WorkflowsRoute
+  ApiOllamaRoute: typeof ApiOllamaRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -141,6 +165,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WorkflowsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/ollama': {
+      id: '/api/ollama'
+      path: '/api/ollama'
+      fullPath: '/api/ollama'
+      preLoaderRoute: typeof ApiOllamaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -151,6 +182,7 @@ const rootRouteChildren: RootRouteChildren = {
   RunRoute: RunRoute,
   SetupRoute: SetupRoute,
   WorkflowsRoute: WorkflowsRoute,
+  ApiOllamaRoute: ApiOllamaRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

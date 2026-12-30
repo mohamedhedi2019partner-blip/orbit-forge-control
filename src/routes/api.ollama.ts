@@ -16,77 +16,88 @@ function jsonResponse(body: unknown, status = 200): Response {
 export const Route = createFileRoute("/api/ollama")({
   server: {
     handlers: {
-      POST: async ({ request }) => {
-        if (!import.meta.env.DEV) return new Response(null, { status: 404 });
-
-        const origin = request.headers.get("origin");
-        if (!origin || new URL(origin).origin !== new URL(request.url).origin) {
-          return jsonResponse({ error: "Same-origin requests only." }, 403);
-        }
-
-        if (!request.headers.get("content-type")?.includes("application/json")) {
-          return jsonResponse({ error: "Expected application/json." }, 415);
-        }
-
-        const contentLength = Number(request.headers.get("content-length") ?? 0);
-        if (contentLength > MAX_REQUEST_BYTES) {
-          return jsonResponse({ error: "Request is too large." }, 413);
-        }
-
-        let payload: unknown;
-        try {
-          payload = await request.json();
-        } catch {
-          return jsonResponse({ error: "Invalid JSON request." }, 400);
-        }
-
-        if (!payload || typeof payload !== "object") {
-          return jsonResponse({ error: "Invalid request." }, 400);
-        }
-
-        const input = payload as Record<string, unknown>;
-        if (input.action === "tags") {
-          return proxyOllama(request, "/api/tags");
-        }
-
-        if (
-          input.action !== "chat" ||
-          typeof input.model !== "string" ||
-          input.model.length === 0 ||
-          input.model.length > MAX_MODEL_LENGTH ||
-          typeof input.system !== "string" ||
-          input.system.length > MAX_SYSTEM_LENGTH ||
-          typeof input.prompt !== "string" ||
-          input.prompt.length > MAX_PROMPT_LENGTH ||
-          (input.format !== undefined && input.format !== "json")
-        ) {
-          return jsonResponse({ error: "Invalid Ollama chat request." }, 400);
-        }
-
-        return proxyOllama(request, "/api/chat", {
-          model: input.model,
-          stream: false,
-          keep_alive: "10m",
-          think: false,
-          ...(input.format === "json" ? { format: "json" } : {}),
-          messages: [
-            { role: "system", content: input.system },
-            { role: "user", content: input.prompt },
-          ],
-          options: { temperature: 0.2, num_predict: 220 },
-        });
-      },
+      POST: ({ request }) => handleOllamaProxyRequest(request),
     },
   },
 });
 
+export async function handleOllamaProxyRequest(
+  request: Request,
+  fetcher: typeof fetch = fetch,
+): Promise<Response> {
+  if (!import.meta.env.DEV) return new Response(null, { status: 404 });
+
+  const origin = request.headers.get("origin");
+  if (!origin || new URL(origin).origin !== new URL(request.url).origin) {
+    return jsonResponse({ error: "Same-origin requests only." }, 403);
+  }
+
+  if (!request.headers.get("content-type")?.includes("application/json")) {
+    return jsonResponse({ error: "Expected application/json." }, 415);
+  }
+
+  const contentLength = Number(request.headers.get("content-length") ?? 0);
+  if (contentLength > MAX_REQUEST_BYTES) {
+    return jsonResponse({ error: "Request is too large." }, 413);
+  }
+
+  let payload: unknown;
+  try {
+    payload = await request.json();
+  } catch {
+    return jsonResponse({ error: "Invalid JSON request." }, 400);
+  }
+
+  if (!payload || typeof payload !== "object") {
+    return jsonResponse({ error: "Invalid request." }, 400);
+  }
+
+  const input = payload as Record<string, unknown>;
+  if (input.action === "tags") {
+    return proxyOllama(request, "/api/tags", undefined, fetcher);
+  }
+
+  if (
+    input.action !== "chat" ||
+    typeof input.model !== "string" ||
+    input.model.length === 0 ||
+    input.model.length > MAX_MODEL_LENGTH ||
+    typeof input.system !== "string" ||
+    input.system.length > MAX_SYSTEM_LENGTH ||
+    typeof input.prompt !== "string" ||
+    input.prompt.length > MAX_PROMPT_LENGTH ||
+    (input.format !== undefined && input.format !== "json")
+  ) {
+    return jsonResponse({ error: "Invalid Ollama chat request." }, 400);
+  }
+
+  return proxyOllama(
+    request,
+    "/api/chat",
+    {
+      model: input.model,
+      stream: false,
+      keep_alive: "10m",
+      think: false,
+      ...(input.format === "json" ? { format: "json" } : {}),
+      messages: [
+        { role: "system", content: input.system },
+        { role: "user", content: input.prompt },
+      ],
+      options: { temperature: 0.2, num_predict: 220 },
+    },
+    fetcher,
+  );
+}
+
 async function proxyOllama(
   request: Request,
   path: "/api/tags" | "/api/chat",
-  body?: Record<string, unknown>,
+  body: Record<string, unknown> | undefined,
+  fetcher: typeof fetch,
 ): Promise<Response> {
   try {
-    const response = await fetch(`${OLLAMA_API}${path}`, {
+    const response = await fetcher(`${OLLAMA_API}${path}`, {
       method: body ? "POST" : "GET",
       signal: request.signal,
       headers: body ? { "Content-Type": "application/json" } : undefined,
@@ -98,7 +109,19 @@ async function proxyOllama(
         "Content-Type": response.headers.get("Content-Type") ?? "application/json",
       },
     });
-  } catch {
-    return jsonResponse({ error: "Local Ollama is unavailable." }, 502);
+  } catch (error) {
+    const cause = error instanceof Error ? error.cause : undefined;
+    const rawCode =
+      cause && typeof cause === "object" && "code" in cause ? cause.code : undefined;
+    const allowedCodes = new Set([
+      "ECONNREFUSED",
+      "ETIMEDOUT",
+      "UND_ERR_CONNECT_TIMEOUT",
+      "ECONNRESET",
+      "EHOSTUNREACH",
+      "ENETUNREACH",
+    ]);
+    const code = typeof rawCode === "string" && allowedCodes.has(rawCode) ? rawCode : undefined;
+    return jsonResponse({ error: "Local Ollama is unavailable.", ...(code ? { code } : {}) }, 502);
   }
 }

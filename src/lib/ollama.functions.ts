@@ -191,6 +191,37 @@ async function readJson(response: Response): Promise<unknown> {
   }
 }
 
+function getOllamaHttpError(status: number, code?: string): Error {
+  if (code === "ECONNREFUSED") {
+    return new Error("رفض Ollama الاتصال على 127.0.0.1:11434. تأكد أن Ollama يعمل على الكمبيوتر.");
+  }
+  if (code === "ETIMEDOUT" || code === "UND_ERR_CONNECT_TIMEOUT") {
+    return new Error("انتهت مهلة الاتصال بين وسيط التطبيق وOllama على الكمبيوتر.");
+  }
+  if (code === "ECONNRESET" || code === "EHOSTUNREACH" || code === "ENETUNREACH") {
+    return new Error("انقطع اتصال الكمبيوتر بـOllama. تحقق أن الخدمة ما زالت تعمل.");
+  }
+  if (status === 502) {
+    return new Error("لم يتمكن وسيط التطبيق على الكمبيوتر من الوصول إلى Ollama المحلي.");
+  }
+  if (status === 404) {
+    return new Error("لم يجد Ollama النموذج أو المسار المطلوب. تحقق من تثبيت النموذج المختار.");
+  }
+  if (status >= 500) {
+    return new Error(`أعاد Ollama خطأ من الخادم (HTTP ${status}). تحقق من سجل Ollama.`);
+  }
+  return new Error(`رفض Ollama الطلب (HTTP ${status}). تحقق من النموذج وصيغة الطلب.`);
+}
+
+class OllamaHttpError extends Error {
+  constructor(
+    message: string,
+    readonly retryable = false,
+  ) {
+    super(message);
+  }
+}
+
 export async function probeOllama(
   host = DEFAULT_HOST,
   signal?: AbortSignal,
@@ -275,7 +306,19 @@ async function chatOllama(
         ),
       });
       if (!response.ok) {
-        throw new Error(`Ollama returned HTTP ${response.status}.`);
+        let payload: { error?: unknown; code?: unknown } | null = null;
+        try {
+          payload = (await readJson(response)) as typeof payload;
+        } catch {
+          // Use the HTTP status when the proxy did not return JSON.
+        }
+        const error = getOllamaHttpError(
+          response.status,
+          typeof payload?.code === "string" ? payload.code : undefined,
+        );
+        const retryable =
+          payload?.code === "ETIMEDOUT" || payload?.code === "UND_ERR_CONNECT_TIMEOUT";
+        throw new OllamaHttpError(error.message, retryable);
       }
       const payload = (await readJson(response)) as {
         message?: { content?: unknown };
@@ -287,11 +330,20 @@ async function chatOllama(
     } catch (error) {
       lastError = error;
       if (signal?.aborted) throw error;
+      if (error instanceof OllamaHttpError && !error.retryable) break;
       if (attempt === OLLAMA_MAX_RETRIES) break;
     }
   }
   if (lastError instanceof DOMException && lastError.name === "TimeoutError") {
     throw new Error("انتهت مهلة مرحلة Ollama. انتظر اكتمال تحميل النموذج أو قلل حجم الطلب.");
+  }
+  if (lastError instanceof TypeError) {
+    if (normalizeOllamaHost(host) === OLLAMA_SAME_ORIGIN_PROXY) {
+      throw new Error(
+        "تعذّر الوصول إلى وسيط Ollama على الكمبيوتر. تأكد أن الهاتف والكمبيوتر على نفس Wi-Fi، وافتح أحدث رابط للشبكة ثم حدّث الصفحة.",
+      );
+    }
+    throw new Error("تعذّر الوصول إلى Ollama من هذا الجهاز. تحقق من عنوان الخادم واتصال الشبكة.");
   }
   throw lastError instanceof Error ? lastError : new Error("تعذّر الاتصال بـ Ollama.");
 }
