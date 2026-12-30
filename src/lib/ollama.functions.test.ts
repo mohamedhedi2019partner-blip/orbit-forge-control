@@ -20,10 +20,10 @@ describe("Ollama provider", () => {
       "http://127.0.0.1:11434",
     );
     expect(inferOllamaHost({ hostname: "192.168.1.8", protocol: "http:" })).toBe(
-      "http://192.168.1.8:11434",
+      "/api/ollama",
     );
     expect(inferOllamaHost({ hostname: "172.20.1.5", protocol: "http:" })).toBe(
-      "http://172.20.1.5:11434",
+      "/api/ollama",
     );
     expect(inferOllamaHost({ hostname: "203.0.113.8", protocol: "https:" })).toBe(
       "http://127.0.0.1:11434",
@@ -53,6 +53,27 @@ describe("Ollama provider", () => {
     const status = await probeOllama();
     expect(status.available).toBe(true);
     expect(status.models.map((model) => model.name)).toEqual(["qwen2.5:7b", "llama3.2:3b"]);
+  });
+
+  it("probes models through the same-origin proxy for private Wi-Fi pages", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ models: [{ name: "qwen3:4b" }] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const status = await probeOllama("/api/ollama");
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/ollama",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ action: "tags" }),
+      }),
+    );
+    expect(status.models.map((model) => model.name)).toEqual(["qwen3:4b"]);
   });
 
   it("passes project and task context through all real Council stages", async () => {

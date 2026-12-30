@@ -40,6 +40,7 @@ export type CouncilRunResult = {
 };
 
 const DEFAULT_HOST = "http://127.0.0.1:11434";
+export const OLLAMA_SAME_ORIGIN_PROXY = "/api/ollama";
 export const OLLAMA_STAGE_TIMEOUT_MS = 300_000;
 export const OLLAMA_MAX_RETRIES = 1;
 
@@ -59,7 +60,7 @@ export function inferOllamaHost(
     (octets[0] === 10 ||
       (octets[0] === 172 && octets[1] !== undefined && octets[1] >= 16 && octets[1] <= 31) ||
       (octets[0] === 192 && octets[1] === 168));
-  return privateIpv4 ? `${pageLocation.protocol}//${hostname}:11434` : DEFAULT_HOST;
+  return privateIpv4 ? OLLAMA_SAME_ORIGIN_PROXY : DEFAULT_HOST;
 }
 
 type SimpleArithmeticCheck = {
@@ -196,11 +197,18 @@ export async function probeOllama(
 ): Promise<OllamaStatus> {
   const normalizedHost = normalizeOllamaHost(host);
   try {
-    const response = await fetch(`${normalizedHost}/api/tags`, {
-      method: "GET",
-      signal,
-      headers: { Accept: "application/json" },
-    });
+    const usesProxy = normalizedHost === OLLAMA_SAME_ORIGIN_PROXY;
+    const response = await fetch(
+      usesProxy ? normalizedHost : `${normalizedHost}/api/tags`,
+      usesProxy
+        ? {
+            method: "POST",
+            signal,
+            headers: { Accept: "application/json", "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "tags" }),
+          }
+        : { method: "GET", signal, headers: { Accept: "application/json" } },
+    );
     if (!response.ok) {
       throw new Error(`Ollama responded with HTTP ${response.status}.`);
     }
@@ -243,22 +251,28 @@ async function chatOllama(
     const timeout = AbortSignal.timeout(OLLAMA_STAGE_TIMEOUT_MS);
     const stageSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
     try {
-      const response = await fetch(`${normalizeOllamaHost(host)}/api/chat`, {
+      const normalizedHost = normalizeOllamaHost(host);
+      const usesProxy = normalizedHost === OLLAMA_SAME_ORIGIN_PROXY;
+      const response = await fetch(usesProxy ? normalizedHost : `${normalizedHost}/api/chat`, {
         method: "POST",
         signal: stageSignal,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model,
-          stream: false,
-          keep_alive: "10m",
-          think: false,
-          ...(format ? { format } : {}),
-          messages: [
-            { role: "system", content: system },
-            { role: "user", content: prompt },
-          ],
-          options: { temperature: 0.2, num_predict: 220 },
-        }),
+        body: JSON.stringify(
+          usesProxy
+            ? { action: "chat", model, system, prompt, ...(format ? { format } : {}) }
+            : {
+                model,
+                stream: false,
+                keep_alive: "10m",
+                think: false,
+                ...(format ? { format } : {}),
+                messages: [
+                  { role: "system", content: system },
+                  { role: "user", content: prompt },
+                ],
+                options: { temperature: 0.2, num_predict: 220 },
+              },
+        ),
       });
       if (!response.ok) {
         throw new Error(`Ollama returned HTTP ${response.status}.`);
