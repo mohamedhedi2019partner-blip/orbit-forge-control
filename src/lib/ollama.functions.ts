@@ -44,6 +44,21 @@ export const OLLAMA_SAME_ORIGIN_PROXY = "/api/ollama";
 export const OLLAMA_STAGE_TIMEOUT_MS = 300_000;
 export const OLLAMA_MAX_RETRIES = 1;
 
+export type OllamaFailureKind = "timeout" | "cancelled" | "network" | "model" | "request";
+
+export function getOllamaFailureKind(error: unknown, wasCancelled = false): OllamaFailureKind {
+  if (wasCancelled || (error instanceof Error && error.name === "AbortError")) return "cancelled";
+  if (
+    (error instanceof Error && error.name === "TimeoutError") ||
+    (error instanceof Error && /انتهت مهلة|timed?\s*out|timeout/i.test(error.message))
+  ) {
+    return "timeout";
+  }
+  if (error instanceof TypeError) return "network";
+  if (error instanceof Error && /Ollama|النموذج|model/i.test(error.message)) return "model";
+  return "request";
+}
+
 export function normalizeOllamaHost(host: string): string {
   return host.trim().replace(/\/+$/, "") || DEFAULT_HOST;
 }
@@ -214,10 +229,7 @@ function getOllamaHttpError(status: number, code?: string): Error {
 }
 
 class OllamaHttpError extends Error {
-  constructor(
-    message: string,
-    readonly retryable = false,
-  ) {
+  constructor(message: string) {
     super(message);
   }
 }
@@ -281,6 +293,7 @@ async function chatOllama(
     if (signal?.aborted) throw new DOMException("تم إيقاف التنفيذ.", "AbortError");
     const timeout = AbortSignal.timeout(OLLAMA_STAGE_TIMEOUT_MS);
     const stageSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    const startedAt = Date.now();
     try {
       const normalizedHost = normalizeOllamaHost(host);
       const usesProxy = normalizedHost === OLLAMA_SAME_ORIGIN_PROXY;
@@ -305,7 +318,16 @@ async function chatOllama(
               },
         ),
       });
+      const requestId = response.headers.get("x-request-id");
       if (!response.ok) {
+        console.info("[ollama-client]", {
+          event: "response",
+          model,
+          attempt: attempt + 1,
+          status: response.status,
+          requestId,
+          durationMs: Date.now() - startedAt,
+        });
         let payload: { error?: unknown; code?: unknown } | null = null;
         try {
           payload = (await readJson(response)) as typeof payload;
@@ -316,9 +338,7 @@ async function chatOllama(
           response.status,
           typeof payload?.code === "string" ? payload.code : undefined,
         );
-        const retryable =
-          payload?.code === "ETIMEDOUT" || payload?.code === "UND_ERR_CONNECT_TIMEOUT";
-        throw new OllamaHttpError(error.message, retryable);
+        throw new OllamaHttpError(error.message);
       }
       const payload = (await readJson(response)) as {
         message?: { content?: unknown };
@@ -326,11 +346,27 @@ async function chatOllama(
       if (typeof payload?.message?.content !== "string") {
         throw new Error("Ollama returned no assistant message.");
       }
+      console.info("[ollama-client]", {
+        event: "response",
+        model,
+        attempt: attempt + 1,
+        status: response.status,
+        requestId,
+        durationMs: Date.now() - startedAt,
+      });
       return payload.message.content.trim();
     } catch (error) {
       lastError = error;
+      console.warn("[ollama-client]", {
+        event: "request_failed",
+        model,
+        attempt: attempt + 1,
+        failure: getOllamaFailureKind(error, signal?.aborted),
+        durationMs: Date.now() - startedAt,
+      });
       if (signal?.aborted) throw error;
-      if (error instanceof OllamaHttpError && !error.retryable) break;
+      if (error instanceof OllamaHttpError) break;
+      if (error instanceof DOMException && error.name === "TimeoutError") break;
       if (attempt === OLLAMA_MAX_RETRIES) break;
     }
   }
@@ -477,8 +513,30 @@ export async function runOllamaCouncil(
     format?: "json",
   ): Promise<string> {
     const startedAt = performance.now();
+    console.info("[ollama-council]", {
+      event: "stage_started",
+      role,
+      attempt: attemptNumber,
+      model,
+    });
     try {
-      return await chatOllama(host, model, system, stagePrompt, options.signal, format);
+      const output = await chatOllama(host, model, system, stagePrompt, options.signal, format);
+      console.info("[ollama-council]", {
+        event: "stage_completed",
+        role,
+        attempt: attemptNumber,
+        durationMs: Math.round(performance.now() - startedAt),
+      });
+      return output;
+    } catch (error) {
+      console.warn("[ollama-council]", {
+        event: "stage_failed",
+        role,
+        attempt: attemptNumber,
+        failure: getOllamaFailureKind(error, options.signal?.aborted),
+        durationMs: Math.round(performance.now() - startedAt),
+      });
+      throw error;
     } finally {
       stageTimings.push({
         role,

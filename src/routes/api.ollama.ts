@@ -5,11 +5,16 @@ const MAX_MODEL_LENGTH = 128;
 const MAX_PROMPT_LENGTH = 32_000;
 const MAX_SYSTEM_LENGTH = 8_000;
 const MAX_REQUEST_BYTES = 64_000;
+const OLLAMA_PROXY_TIMEOUT_MS = 300_000;
 
-function jsonResponse(body: unknown, status = 200): Response {
+function jsonResponse(
+  body: unknown,
+  status = 200,
+  headers: Record<string, string> = {},
+): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { "Content-Type": "application/json; charset=utf-8" },
+    headers: { "Content-Type": "application/json; charset=utf-8", ...headers },
   });
 }
 
@@ -96,20 +101,35 @@ async function proxyOllama(
   body: Record<string, unknown> | undefined,
   fetcher: typeof fetch,
 ): Promise<Response> {
+  const requestId = crypto.randomUUID();
+  const startedAt = Date.now();
   try {
     const response = await fetcher(`${OLLAMA_API}${path}`, {
       method: body ? "POST" : "GET",
-      signal: request.signal,
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(OLLAMA_PROXY_TIMEOUT_MS)]),
       headers: body ? { "Content-Type": "application/json" } : undefined,
       body: body ? JSON.stringify(body) : undefined,
     });
-    return new Response(response.body, {
+    const responseText = await response.text();
+    console.info("[ollama-proxy]", {
+      event: "completed",
+      requestId,
+      endpoint: path,
+      model: body?.model ?? null,
+      status: response.status,
+      durationMs: Date.now() - startedAt,
+      responseBytes: new TextEncoder().encode(responseText).byteLength,
+    });
+    return new Response(responseText, {
       status: response.status,
       headers: {
         "Content-Type": response.headers.get("Content-Type") ?? "application/json",
+        "X-Request-Id": requestId,
       },
     });
   } catch (error) {
+    const wasCancelled = request.signal.aborted;
+    const timedOut = error instanceof Error && error.name === "TimeoutError";
     const cause = error instanceof Error ? error.cause : undefined;
     const rawCode =
       cause && typeof cause === "object" && "code" in cause ? cause.code : undefined;
@@ -122,6 +142,29 @@ async function proxyOllama(
       "ENETUNREACH",
     ]);
     const code = typeof rawCode === "string" && allowedCodes.has(rawCode) ? rawCode : undefined;
-    return jsonResponse({ error: "Local Ollama is unavailable.", ...(code ? { code } : {}) }, 502);
+    const status = wasCancelled ? 499 : timedOut ? 504 : 502;
+    console.warn("[ollama-proxy]", {
+      event: wasCancelled ? "cancelled" : timedOut ? "timeout" : "failed",
+      requestId,
+      endpoint: path,
+      model: body?.model ?? null,
+      code: wasCancelled ? "CLIENT_CANCELLED" : timedOut ? "ETIMEDOUT" : code ?? "UPSTREAM_ERROR",
+      durationMs: Date.now() - startedAt,
+    });
+    return jsonResponse(
+      {
+        error: wasCancelled
+          ? "Client cancelled the request."
+          : timedOut
+            ? "Local Ollama request timed out."
+            : "Local Ollama is unavailable.",
+        ...(wasCancelled ? { code: "CLIENT_CANCELLED" } : {}),
+        ...(timedOut ? { code: "ETIMEDOUT" } : {}),
+        ...(!wasCancelled && !timedOut && code ? { code } : {}),
+        requestId,
+      },
+      status,
+      { "X-Request-Id": requestId },
+    );
   }
 }

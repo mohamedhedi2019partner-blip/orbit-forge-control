@@ -7,7 +7,10 @@ import {
 } from "./ollama.functions";
 
 describe("Ollama provider", () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
 
   it("normalizes a host and uses localhost by default", () => {
     expect(normalizeOllamaHost("")).toBe("http://127.0.0.1:11434");
@@ -107,6 +110,23 @@ describe("Ollama provider", () => {
     await expect(
       runOllamaCouncil("Answer briefly.", "qwen3:4b", { host: "/api/ollama" }),
     ).rejects.toThrow("رفض Ollama الاتصال على 127.0.0.1:11434");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not automatically start another five-minute request after a stage timeout", async () => {
+    vi.spyOn(AbortSignal, "timeout").mockImplementation(() => {
+      const controller = new AbortController();
+      controller.abort(new DOMException("The operation timed out.", "TimeoutError"));
+      return controller.signal;
+    });
+    const fetchMock = vi.fn((_url: string, init: RequestInit) =>
+      Promise.reject((init.signal as AbortSignal).reason),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      runOllamaCouncil("Answer briefly.", "qwen3:4b", { host: "/api/ollama" }),
+    ).rejects.toThrow("انتهت مهلة مرحلة Ollama");
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 

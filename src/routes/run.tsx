@@ -4,6 +4,7 @@ import type { Session } from "@supabase/supabase-js";
 import { Notice, PageHeader } from "@/components/hub/PageHeader";
 import { supabase } from "@/integrations/supabase/client";
 import {
+  getOllamaFailureKind,
   inferOllamaHost,
   probeOllama,
   runOllamaCouncil,
@@ -56,6 +57,7 @@ type DispatchResponse = {
   message?: string;
   details?: string;
 };
+type RunLifecycleStatus = "idle" | "running" | "success" | "error" | "timeout" | "cancelled";
 
 const IS_STAGING_HOST =
   typeof window !== "undefined" &&
@@ -77,11 +79,12 @@ export const Route = createFileRoute("/run")({
   component: RunPage,
 });
 
-function RunPage() {
+export function RunPage() {
   const [session, setSession] = useState<Session | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
   const [prompt, setPrompt] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [runStatus, setRunStatus] = useState<RunLifecycleStatus>("idle");
   const [result, setResult] = useState<WorkerResult | null>(null);
   const [runId, setRunId] = useState<string | null>(null);
   const [ledgerSaveStatus, setLedgerSaveStatus] = useState<"saved" | "missing" | null>(null);
@@ -181,19 +184,24 @@ function RunPage() {
     if (!prompt.trim() || submitting) return;
     if (provider === "cloudflare" && !session) return;
     if (provider === "ollama" && (!ollamaStatus?.available || !ollamaModel)) {
+      setRunStatus("error");
       setError(
         "Ollama غير متاح حاليًا أو لا يوجد نموذج مثبت. شغّل Ollama وتأكد من ظهور نموذج قبل التشغيل.",
       );
       return;
     }
+    const startedAt = Date.now();
+    let controller: AbortController | null = null;
+    console.info("[orbit-run]", { event: "started", provider, model: provider === "ollama" ? ollamaModel : "cloudflare" });
     setSubmitting(true);
+    setRunStatus("running");
     setError("");
     setResult(null);
     setRunId(null);
     setLedgerSaveStatus(null);
     try {
       if (provider === "ollama") {
-        const controller = new AbortController();
+        controller = new AbortController();
         setAbortController(controller);
         const contextLines = [
           localState.projects.length
@@ -252,10 +260,20 @@ function RunPage() {
           }),
         );
         if (!localResult.success) {
+          setRunStatus("error");
           setError(
             `النتيجة غير معتمدة بعد ${localResult.review.attempts} محاولة. الأسباب: ${localResult.review.missing.join("، ") || "تعذّر التحقق من مخرجات الفريق"}. راجع مراحل الفريق قبل اعتبارها منجزة.`,
           );
+        } else {
+          setRunStatus("success");
         }
+        console.info("[orbit-run]", {
+          event: localResult.success ? "completed" : "unverified",
+          provider,
+          model: ollamaModel,
+          durationMs: Date.now() - startedAt,
+          stages: localResult.stageTimings.length,
+        });
         setLedgerSaveStatus(null);
         return;
       }
@@ -281,9 +299,36 @@ function RunPage() {
       setResult(data.result);
       setRunId(data.run?.id ?? data.result.taskId ?? null);
       setLedgerSaveStatus(data.task_ledger_saved === true ? "saved" : "missing");
+      setRunStatus("success");
+      console.info("[orbit-run]", {
+        event: "completed",
+        provider,
+        durationMs: Date.now() - startedAt,
+      });
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : "تعذّر تشغيل المهمة.";
+      const failureKind = getOllamaFailureKind(cause, controller?.signal.aborted);
+      const message =
+        failureKind === "cancelled"
+          ? "تم إيقاف تشغيل الفريق بناءً على طلبك."
+          : failureKind === "timeout"
+            ? "انتهت مهلة انتظار Ollama (5 دقائق للمرحلة). لم تُعتمد نتيجة جزئية؛ أعد المحاولة عند جاهزية الجهاز."
+            : cause instanceof Error
+              ? cause.message
+              : "تعذّر تشغيل المهمة.";
+      setRunStatus(
+        failureKind === "cancelled"
+          ? "cancelled"
+          : failureKind === "timeout"
+            ? "timeout"
+            : "error",
+      );
       setError(message);
+      console.warn("[orbit-run]", {
+        event: failureKind,
+        provider,
+        model: provider === "ollama" ? ollamaModel : "cloudflare",
+        durationMs: Date.now() - startedAt,
+      });
       if (provider === "ollama" && prompt.trim()) {
         const localRunId = `local-ollama-${Date.now()}`;
         setRunId(localRunId);
@@ -501,7 +546,11 @@ function RunPage() {
                 }
                 className="min-h-11 rounded-lg bg-primary px-5 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {submitting ? "الفريق يخدم…" : "شغّل الفريق"}
+                {submitting
+                  ? "الفريق يخدم…"
+                  : runStatus === "error" || runStatus === "timeout" || runStatus === "cancelled"
+                    ? "إعادة المحاولة"
+                    : "شغّل الفريق"}
               </button>
               <button
                 type="button"
@@ -514,6 +563,13 @@ function RunPage() {
             </div>
           </div>
         </form>
+        <p className="mt-3 text-sm text-muted-foreground" role="status" aria-live="polite">
+          {runStatus === "running" && "الفريق يعمل؛ ستبقى حالة الانتظار حتى وصول النتيجة أو الخطأ."}
+          {runStatus === "success" && "اكتمل التشغيل."}
+          {runStatus === "timeout" && "انتهت المهلة؛ يمكنك إعادة المحاولة."}
+          {runStatus === "cancelled" && "أُوقف التشغيل؛ يمكنك إعادة المحاولة."}
+          {runStatus === "error" && !error && "فشل التشغيل؛ يمكنك إعادة المحاولة."}
+        </p>
       </section>
 
       <section className="mt-4 rounded-xl border border-border bg-card p-5">
