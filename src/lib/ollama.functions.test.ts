@@ -22,12 +22,8 @@ describe("Ollama provider", () => {
     expect(inferOllamaHost({ hostname: "127.0.0.1", protocol: "http:" })).toBe(
       "http://127.0.0.1:11434",
     );
-    expect(inferOllamaHost({ hostname: "192.168.1.8", protocol: "http:" })).toBe(
-      "/api/ollama",
-    );
-    expect(inferOllamaHost({ hostname: "172.20.1.5", protocol: "http:" })).toBe(
-      "/api/ollama",
-    );
+    expect(inferOllamaHost({ hostname: "192.168.1.8", protocol: "http:" })).toBe("/api/ollama");
+    expect(inferOllamaHost({ hostname: "172.20.1.5", protocol: "http:" })).toBe("/api/ollama");
     expect(inferOllamaHost({ hostname: "203.0.113.8", protocol: "https:" })).toBe(
       "http://127.0.0.1:11434",
     );
@@ -39,9 +35,9 @@ describe("Ollama provider", () => {
     expect(inferOllamaHost({ hostname: "192.168.1.8", protocol: "http:" }, phoneAgent)).toBe(
       "http://127.0.0.1:11434",
     );
-    expect(inferOllamaHost({ hostname: "orbit-forge.example", protocol: "https:" }, phoneAgent)).toBe(
-      "http://127.0.0.1:11434",
-    );
+    expect(
+      inferOllamaHost({ hostname: "orbit-forge.example", protocol: "https:" }, phoneAgent),
+    ).toBe("http://127.0.0.1:11434");
   });
 
   it("reports unavailable without pretending a model exists", async () => {
@@ -99,9 +95,11 @@ describe("Ollama provider", () => {
   });
 
   it("does not retry a model-not-found response", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ error: "model not found" }), { status: 404 }),
-    );
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ error: "model not found" }), { status: 404 }),
+      );
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(
@@ -112,9 +110,12 @@ describe("Ollama provider", () => {
 
   it("reports a refused local Ollama connection without retrying", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ error: "Local Ollama is unavailable.", code: "ECONNREFUSED" }), {
-        status: 502,
-      }),
+      new Response(
+        JSON.stringify({ error: "Local Ollama is unavailable.", code: "ECONNREFUSED" }),
+        {
+          status: 502,
+        },
+      ),
     );
     vi.stubGlobal("fetch", fetchMock);
 
@@ -292,6 +293,27 @@ describe("Ollama provider", () => {
     await expect(runOllamaCouncil("اختبار انقطاع", "qwen3:4b")).rejects.toThrow(
       "Connection refused",
     );
+  });
+
+  it("reports a token-truncated Ollama response instead of accepting it as a result", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            message: { content: "Okay, let me think through the task." },
+            done: true,
+            done_reason: "length",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      ),
+    );
+
+    await expect(runOllamaCouncil("احسب 2+2", "qwen3:4b")).rejects.toThrow(
+      "انتهت مساحة الإجابة قبل اكتمال رد النموذج",
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it("rejects a valid reviewer if the Coordinator returns a chain-of-thought preamble", async () => {

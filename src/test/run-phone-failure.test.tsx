@@ -2,13 +2,21 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RunPage } from "@/routes/run";
 
+const supabaseMocks = vi.hoisted(() => ({
+  getSession: vi.fn(),
+  invoke: vi.fn(),
+}));
+
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
     auth: {
       onAuthStateChange: () => ({
         data: { subscription: { unsubscribe: vi.fn() } },
       }),
-      getSession: vi.fn().mockResolvedValue({ data: { session: null }, error: null }),
+      getSession: supabaseMocks.getSession,
+    },
+    functions: {
+      invoke: supabaseMocks.invoke,
     },
   },
 }));
@@ -16,6 +24,11 @@ vi.mock("@/integrations/supabase/client", () => ({
 describe("phone Ollama run lifecycle", () => {
   beforeEach(() => {
     window.localStorage.clear();
+    supabaseMocks.getSession.mockReset().mockResolvedValue({
+      data: { session: null },
+      error: null,
+    });
+    supabaseMocks.invoke.mockReset();
   });
 
   afterEach(() => {
@@ -81,5 +94,48 @@ describe("phone Ollama run lifecycle", () => {
     await waitFor(() => {
       expect(screen.getByLabelText("المزود")).toHaveValue("cloudflare");
     });
+  });
+
+  it("uses the Supabase Functions client for authenticated dispatch", async () => {
+    window.localStorage.setItem("orbit-forge-ai-provider-v1", "cloudflare");
+    supabaseMocks.getSession.mockResolvedValueOnce({
+      data: { session: { access_token: "test-access-token" } },
+      error: null,
+    });
+    supabaseMocks.invoke.mockResolvedValueOnce({
+      data: {
+        run: { id: "run-1" },
+        result: { success: true, final: "تمت المهمة." },
+        task_ledger_saved: true,
+      },
+      error: null,
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ models: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      ),
+    );
+    render(<RunPage />);
+
+    const prompt = await screen.findByLabelText("شنوّة تحب الفريق يعمل؟");
+    fireEvent.change(prompt, { target: { value: "اكتب ملخصًا قصيرًا" } });
+    const runButton = await screen.findByRole("button", { name: "شغّل الفريق" });
+    await waitFor(() => expect(runButton).toBeEnabled());
+    fireEvent.click(runButton);
+
+    await waitFor(() => {
+      expect(supabaseMocks.invoke).toHaveBeenCalledWith(
+        "orbit-forge-dispatch",
+        expect.objectContaining({
+          body: { prompt: "اكتب ملخصًا قصيرًا" },
+          headers: { Authorization: "Bearer test-access-token" },
+        }),
+      );
+    });
+    expect(await screen.findByText("تمت المهمة.")).toBeInTheDocument();
   });
 });

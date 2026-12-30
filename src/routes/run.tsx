@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import type { Session } from "@supabase/supabase-js";
 import { Notice, PageHeader } from "@/components/hub/PageHeader";
+import { VoiceInput, VoiceOutput } from "@/components/hub/VoiceControls";
 import { supabase } from "@/integrations/supabase/client";
 import {
   getOllamaFailureKind,
@@ -78,9 +79,9 @@ const IS_STAGING_HOST =
     "orbit-forge-control-git-stag-a4a106-mohamedhedi2019partner-7493.vercel.app",
     "orbit-forge-control-git-repa-c0cc88-mohamedhedi2019partner-7493.vercel.app",
   ].includes(window.location.hostname);
-const DISPATCH_URL = IS_STAGING_HOST
-  ? "https://ovgfbuvxzicivyvdjsxq.supabase.co/functions/v1/orbit-forge-dispatch-staging"
-  : "https://ovgfbuvxzicivyvdjsxq.supabase.co/functions/v1/orbit-forge-dispatch";
+const DISPATCH_FUNCTION_NAME = IS_STAGING_HOST
+  ? "orbit-forge-dispatch-staging"
+  : "orbit-forge-dispatch";
 
 export const Route = createFileRoute("/run")({
   head: () => ({
@@ -205,7 +206,11 @@ export function RunPage() {
     }
     const startedAt = Date.now();
     let controller: AbortController | null = null;
-    console.info("[orbit-run]", { event: "started", provider, model: provider === "ollama" ? ollamaModel : "cloudflare" });
+    console.info("[orbit-run]", {
+      event: "started",
+      provider,
+      model: provider === "ollama" ? ollamaModel : "cloudflare",
+    });
     setSubmitting(true);
     setRunStatus("running");
     setError("");
@@ -290,22 +295,39 @@ export function RunPage() {
         setLedgerSaveStatus(null);
         return;
       }
-      const response = await fetch(DISPATCH_URL, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          apikey: supabase.supabaseKey,
-          Authorization: "Bearer " + session.access_token,
+      const activeSession = session;
+      if (!activeSession)
+        throw new Error("يلزم تسجيل الدخول بواسطة Google قبل استعمال Cloudflare.");
+      const { data, error: dispatchError } = await supabase.functions.invoke<DispatchResponse>(
+        DISPATCH_FUNCTION_NAME,
+        {
+          body: { prompt: prompt.trim() },
+          headers: { Authorization: `Bearer ${activeSession.access_token}` },
         },
-        body: JSON.stringify({ prompt: prompt.trim() }),
-      });
-      const data = (await response.json()) as DispatchResponse;
-      if (!response.ok || data.result?.success !== true) {
+      );
+      if (dispatchError) {
+        let responseError: DispatchResponse | null = null;
+        if ("context" in dispatchError && dispatchError.context instanceof Response) {
+          try {
+            responseError = (await dispatchError.context.clone().json()) as DispatchResponse;
+          } catch {
+            responseError = null;
+          }
+        }
         throw new Error(
-          data.details ||
-            data.message ||
-            data.error ||
-            data.result?.error ||
+          responseError?.details ||
+            responseError?.message ||
+            responseError?.error ||
+            dispatchError.message ||
+            "تعذّر تشغيل فريق الذكاء الاصطناعي.",
+        );
+      }
+      if (!data || data.result?.success !== true) {
+        throw new Error(
+          data?.details ||
+            data?.message ||
+            data?.error ||
+            data?.result?.error ||
             "تعذّر تشغيل فريق الذكاء الاصطناعي.",
         );
       }
@@ -329,11 +351,7 @@ export function RunPage() {
               ? cause.message
               : "تعذّر تشغيل المهمة.";
       setRunStatus(
-        failureKind === "cancelled"
-          ? "cancelled"
-          : failureKind === "timeout"
-            ? "timeout"
-            : "error",
+        failureKind === "cancelled" ? "cancelled" : failureKind === "timeout" ? "timeout" : "error",
       );
       setError(message);
       console.warn("[orbit-run]", {
@@ -516,8 +534,8 @@ export function RunPage() {
             </p>
             <p className="mt-2 text-xs text-muted-foreground">
               إعداد المزود والذاكرة محليان لهذا المتصفح. الهاتف يجرّب Ollama على الهاتف نفسه ولا
-              يستخدم كمبيوترًا آخر. إذا لم يتوفر Ollama هنا، اختَر Cloudflare يدويًا وسجّل الدخول؛
-              لن تُرسل المهمة إلى السحابة تلقائيًا.
+              يستخدم كمبيوترًا آخر. إذا لم يتوفر Ollama هنا، اختَر Cloudflare يدويًا وسجّل الدخول؛ لن
+              تُرسل المهمة إلى السحابة تلقائيًا.
             </p>
           </div>
         ) : (
@@ -550,6 +568,12 @@ export function RunPage() {
             placeholder="اكتب المهمة بالتفصيل…"
             disabled={submitting}
             className="w-full resize-y rounded-lg border border-input bg-background p-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+          />
+          <VoiceInput
+            disabled={submitting}
+            onTranscript={(transcript) =>
+              setPrompt((current) => [current.trim(), transcript].filter(Boolean).join(" "))
+            }
           />
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="text-xs text-muted-foreground">{prompt.length}/3000</span>
@@ -807,6 +831,7 @@ export function RunPage() {
               </p>
             )}
             <p className="mt-2 whitespace-pre-wrap text-sm leading-7">{result.final}</p>
+            <VoiceOutput text={result.final ?? ""} />
             <p className="mt-3 text-xs text-muted-foreground">
               {result.agents?.length ?? 4} أدوار · {result.usage?.agentCalls ?? 4} طلبات إلى النموذج
               {" · "}

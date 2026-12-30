@@ -345,9 +345,22 @@ async function chatOllama(
       }
       const payload = (await readJson(response)) as {
         message?: { content?: unknown };
+        done_reason?: unknown;
       } | null;
       if (typeof payload?.message?.content !== "string") {
         throw new Error("Ollama returned no assistant message.");
+      }
+      if (payload.done_reason === "length") {
+        console.warn("[ollama-client]", {
+          event: "incomplete_response",
+          model,
+          attempt: attempt + 1,
+          status: response.status,
+          requestId,
+          doneReason: "length",
+          durationMs: Date.now() - startedAt,
+        });
+        throw new Error("انتهت مساحة الإجابة قبل اكتمال رد النموذج؛ اختصر الطلب وأعد المحاولة.");
       }
       console.info("[ollama-client]", {
         event: "response",
