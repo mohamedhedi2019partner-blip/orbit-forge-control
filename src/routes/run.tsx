@@ -58,6 +58,19 @@ type DispatchResponse = {
   details?: string;
 };
 type RunLifecycleStatus = "idle" | "running" | "success" | "error" | "timeout" | "cancelled";
+type RunProvider = "ollama" | "cloudflare";
+const DEVICE_PROVIDER_KEY = "orbit-forge-ai-provider-v1";
+
+function readDeviceProvider(): RunProvider {
+  if (typeof window === "undefined") return "ollama";
+  try {
+    return window.localStorage.getItem(DEVICE_PROVIDER_KEY) === "cloudflare"
+      ? "cloudflare"
+      : "ollama";
+  } catch {
+    return "ollama";
+  }
+}
 
 const IS_STAGING_HOST =
   typeof window !== "undefined" &&
@@ -90,13 +103,11 @@ export function RunPage() {
   const [ledgerSaveStatus, setLedgerSaveStatus] = useState<"saved" | "missing" | null>(null);
   const [error, setError] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
-  const [provider, setProvider] = useState<"ollama" | "cloudflare">("ollama");
+  const [provider, setProvider] = useState<RunProvider>("ollama");
   const [ollamaStatus, setOllamaStatus] = useState<OllamaStatus | null>(null);
   const [ollamaModel, setOllamaModel] = useState("");
   const [checkingOllama, setCheckingOllama] = useState(true);
-  const [ollamaHost] = useState(() =>
-    inferOllamaHost(typeof window === "undefined" ? null : window.location),
-  );
+  const [ollamaHost, setOllamaHost] = useState(() => inferOllamaHost(null));
   const [abortController, setAbortController] = useState<AbortController | null>(null);
   const [localState, setLocalState] = useState<LocalAssistantState>(() =>
     createEmptyLocalAssistantState(),
@@ -106,7 +117,9 @@ export function RunPage() {
   const [memoryText, setMemoryText] = useState("");
 
   useEffect(() => {
+    setProvider(readDeviceProvider());
     setLocalState(loadLocalAssistantState());
+    setOllamaHost(inferOllamaHost(window.location, navigator.userAgent));
   }, []);
 
   useEffect(() => {
@@ -358,6 +371,15 @@ export function RunPage() {
     }
   }
 
+  function chooseProvider(nextProvider: RunProvider) {
+    setProvider(nextProvider);
+    try {
+      window.localStorage.setItem(DEVICE_PROVIDER_KEY, nextProvider);
+    } catch {
+      setError("تعذّر حفظ اختيار المزود على هذا الجهاز؛ سيُعاد إلى Ollama عند فتح الصفحة مجددًا.");
+    }
+  }
+
   function loadDemoTask() {
     let nextState = loadLocalAssistantState();
     let addedSampleData = false;
@@ -436,7 +458,9 @@ export function RunPage() {
             المزود
             <select
               value={provider}
-              onChange={(event) => setProvider(event.target.value as "ollama" | "cloudflare")}
+              onChange={(event) =>
+                chooseProvider(event.target.value === "cloudflare" ? "cloudflare" : "ollama")
+              }
               disabled={submitting}
               className="min-h-11 w-full rounded-lg border border-input bg-background px-3"
             >
@@ -491,7 +515,9 @@ export function RunPage() {
               {ollamaHost}
             </p>
             <p className="mt-2 text-xs text-muted-foreground">
-              طلبات الهاتف تمر عبر التطبيق على الكمبيوتر؛ Ollama يبقى محليًا ولا يُفتح على الشبكة.
+              إعداد المزود والذاكرة محليان لهذا المتصفح. الهاتف يجرّب Ollama على الهاتف نفسه ولا
+              يستخدم كمبيوترًا آخر. إذا لم يتوفر Ollama هنا، اختَر Cloudflare يدويًا وسجّل الدخول؛
+              لن تُرسل المهمة إلى السحابة تلقائيًا.
             </p>
           </div>
         ) : (

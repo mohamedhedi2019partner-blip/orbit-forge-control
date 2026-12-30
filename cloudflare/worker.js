@@ -304,6 +304,11 @@ export function getLanguageFailure(answer,taskPrompt=""){
  }
  return null;
 }
+function getOwnerAccessStatus(userId,allowedUserId){
+ const ownerId=typeof allowedUserId==="string"?allowedUserId.trim():"";
+ if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ownerId))return "not_configured";
+ return typeof userId==="string"&&userId.toLowerCase()===ownerId.toLowerCase()?"allowed":"forbidden";
+}
 export class UsageCounter extends DurableObject {
  constructor(ctx,env){super(ctx,env);}
  async fetch(request){
@@ -358,6 +363,9 @@ export default{async fetch(request,env,ctx){
  const authResponse=await fetch(env.SUPABASE_URL+"/auth/v1/user",{headers:{"apikey":env.SUPABASE_ANON_KEY,"Authorization":authorization}});
  if(!authResponse.ok)return json({error:"Session expired or invalid. Sign in again."},401,origin);
  const user=await authResponse.json();if(!user?.id)return json({error:"Unable to verify account."},401,origin);
+ const ownerAccess=getOwnerAccessStatus(user.id,env.ORBIT_FORGE_ALLOWED_USER_ID);
+ if(ownerAccess==="not_configured")return json({error:"Owner access is not configured."},503,origin);
+ if(ownerAccess==="forbidden")return json({error:"This account is not authorized."},403,origin);
  const contentLength=Number(request.headers.get("Content-Length")||"0");
  if(Number.isFinite(contentLength)&&contentLength>12000)return json({error:"Request body is too large."},413,origin);
  let body;try{body=await request.json();}catch{return json({error:"Invalid JSON body."},400,origin);}

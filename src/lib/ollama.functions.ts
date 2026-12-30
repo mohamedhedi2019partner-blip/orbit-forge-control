@@ -65,8 +65,11 @@ export function normalizeOllamaHost(host: string): string {
 
 export function inferOllamaHost(
   pageLocation: { hostname: string; protocol: string } | null,
+  userAgent = "",
 ): string {
   if (!pageLocation) return DEFAULT_HOST;
+  const isMobileDevice = /android|iphone|ipad|ipod|mobile/i.test(userAgent);
+  if (isMobileDevice) return DEFAULT_HOST;
   const hostname = pageLocation.hostname.replace(/^\[|\]$/g, "").toLowerCase();
   const octets = hostname.split(".").map(Number);
   const privateIpv4 =
@@ -367,6 +370,7 @@ async function chatOllama(
       if (signal?.aborted) throw error;
       if (error instanceof OllamaHttpError) break;
       if (error instanceof DOMException && error.name === "TimeoutError") break;
+      if (!(error instanceof TypeError)) break;
       if (attempt === OLLAMA_MAX_RETRIES) break;
     }
   }

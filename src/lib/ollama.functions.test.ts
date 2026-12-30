@@ -33,6 +33,17 @@ describe("Ollama provider", () => {
     );
   });
 
+  it("never routes a mobile browser to the computer's LAN Ollama proxy", () => {
+    const phoneAgent =
+      "Mozilla/5.0 (Linux; Android 15; SM-S921B) AppleWebKit/537.36 SamsungBrowser/28.0";
+    expect(inferOllamaHost({ hostname: "192.168.1.8", protocol: "http:" }, phoneAgent)).toBe(
+      "http://127.0.0.1:11434",
+    );
+    expect(inferOllamaHost({ hostname: "orbit-forge.example", protocol: "https:" }, phoneAgent)).toBe(
+      "http://127.0.0.1:11434",
+    );
+  });
+
   it("reports unavailable without pretending a model exists", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Network unreachable")));
     const status = await probeOllama();
