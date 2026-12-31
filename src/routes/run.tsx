@@ -148,7 +148,7 @@ function RunPage() {
       </PageHeader>
 
       <Notice>
-        المحرك الحالي يستعمل نموذجًا واحدًا عبر Cloudflare Workers AI موزّعًا على أربعة أدوار. لا يستدعي Gemini أو Manus ولا ينشئ مهام مدفوعة. الحماية محددة في 20 مهمة يوميًا للمشروع و10 لكل حساب مسجّل الدخول.
+        المحرك الحالي يستعمل نموذجًا واحدًا عبر Cloudflare Workers AI موزّعًا على أربعة أدوار. لا يستدعي Gemini أو Manus ولا ينشئ مهام مدفوعة. الحماية محددة في 100 مهمة يوميًا للمشروع و100 للحساب المصرّح به فقط.
       </Notice>
 
       <section className="rounded-xl border border-border bg-card p-5">
