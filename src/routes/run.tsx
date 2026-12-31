@@ -31,6 +31,7 @@ type DispatchResponse = {
   details?: string;
 };
 
+const OWNER_EMAIL = "mohamedhedi2019partner@gmail.com";
 const IS_STAGING_HOST = typeof window !== "undefined" && ["orbit-forge-control-git-stag-a4a106-mohamedhedi2019partner-7493.vercel.app", "orbit-forge-control-git-repa-c0cc88-mohamedhedi2019partner-7493.vercel.app"].includes(window.location.hostname);
 const DISPATCH_URL = IS_STAGING_HOST
   ? "https://ovgfbuvxzicivyvdjsxq.supabase.co/functions/v1/orbit-forge-dispatch-staging"
@@ -174,7 +175,11 @@ function RunPage() {
           </div>
         )}
 
-        {session && (
+        {session && session.user.email?.trim().toLowerCase() !== OWNER_EMAIL && (
+          <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">هذا المشروع خاصّ بصاحبه. حساب Google هذا موش مسموح له بالتشغيل.</p>
+        )}
+
+        {session && session.user.email?.trim().toLowerCase() === OWNER_EMAIL && (
           <form onSubmit={submitTask} className="space-y-3">
             <label htmlFor="task-prompt" className="block text-sm font-medium">شنوّة تحب الفريق يعمل؟</label>
             <textarea
