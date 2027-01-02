@@ -303,7 +303,7 @@ describe("Cloudflare Durable Object usage reservations", () => {
     return await response.json() as Record<string, unknown>;
   }
 
-  it("enforces global and per-user limits under concurrent reservations", async () => {
+  it("preserves the 20-task project cap with the owner's 100-task account cap", async () => {
     const counter = createCounter();
     const attempts = await Promise.all(Array.from({ length: 30 }, (_, i) =>
       send(counter, {
@@ -311,14 +311,26 @@ describe("Cloudflare Durable Object usage reservations", () => {
         day: "2026-12-11",
         userId: "user-" + (i % 3),
         globalLimit: 20,
-        userLimit: 10,
+        userLimit: 100,
       })
     ));
     expect(attempts.filter((result) => result.allowed === true)).toHaveLength(20);
-    for (const userId of ["user-0", "user-1", "user-2"]) {
-      const accepted = attempts.filter((result, i) => i % 3 === Number(userId.slice(-1)) && result.allowed);
-      expect(accepted.length).toBeLessThanOrEqual(10);
-    }
+    expect(attempts.filter((result) => result.limitType === "project")).toHaveLength(10);
+  });
+
+  it("enforces the 100-task account cap when the project cap has room", async () => {
+    const counter = createCounter();
+    const attempts = await Promise.all(Array.from({ length: 101 }, () =>
+      send(counter, {
+        operation: "reserve",
+        day: "2026-12-11",
+        userId: "owner",
+        globalLimit: 200,
+        userLimit: 100,
+      })
+    ));
+    expect(attempts.filter((result) => result.allowed === true)).toHaveLength(100);
+    expect(attempts.filter((result) => result.limitType === "user")).toHaveLength(1);
   });
 
   it("releases a failed reservation exactly once", async () => {

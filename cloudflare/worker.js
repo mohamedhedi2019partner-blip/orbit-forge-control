@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 const MODEL="@cf/google/gemma-4-26b-a4b-it";
-const DAILY_TASK_LIMIT=20,DAILY_USER_TASK_LIMIT=10,MAX_PROMPT_CHARS=3000,MAX_OUTPUT_TOKENS=1024,RETRY_OUTPUT_TOKENS=4096;
+const DAILY_TASK_LIMIT=20,DAILY_USER_TASK_LIMIT=100,MAX_PROMPT_CHARS=3000,MAX_OUTPUT_TOKENS=1024,RETRY_OUTPUT_TOKENS=4096;
 const ALLOWED_ORIGINS=new Set(["https://orbit-forge-control.vercel.app","https://orbit-forge-control-git-stag-a4a106-mohamedhedi2019partner-7493.vercel.app",  "https://orbit-forge-control-hgewt50bo-mohamedhedi2019partner-7493.vercel.app",
 "https://orbit-forge-control-qnfx267te-mohamedhedi2019partner-7493.vercel.app","https://orbit-forge-control-git-main-mohamedhedi2019partner-7493.vercel.app","https://id-preview--4cd48d14-ed04-4cac-adb0-92a19a3ad6f7.lovable.app"]);
 function json(data,status=200,origin=""){const headers={"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Vary":"Origin"};if(origin&&ALLOWED_ORIGINS.has(origin)){headers["Access-Control-Allow-Origin"]=origin;headers["Access-Control-Allow-Methods"]="POST, OPTIONS, GET";headers["Access-Control-Allow-Headers"]="Content-Type, Authorization";}return new Response(JSON.stringify(data),{status,headers});}
@@ -304,11 +304,16 @@ export function getLanguageFailure(answer,taskPrompt=""){
  }
  return null;
 }
+function getOwnerAccessStatus(userId,allowedUserId){
+ const ownerId=typeof allowedUserId==="string"?allowedUserId.trim():"";
+ if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ownerId))return "not_configured";
+ return typeof userId==="string"&&userId.toLowerCase()===ownerId.toLowerCase()?"allowed":"forbidden";
+}
 export class UsageCounter extends DurableObject {
  constructor(ctx,env){super(ctx,env);}
  async fetch(request){
   let body;try{body=await request.json();}catch{return new Response(JSON.stringify({error:"invalid_request"}),{status:400});}
-  const {operation,day,userId,token,globalLimit=20,userLimit=10}=body||{};
+  const {operation,day,userId,token,globalLimit=20,userLimit=100}=body||{};
   if(!/^\d{4}-\d{2}-\d{2}$/.test(day||"")||typeof userId!=="string"||!userId||userId.length>128)return new Response(JSON.stringify({error:"invalid_request"}),{status:400});
   const globalKey="global:"+day,userKey="user:"+day+":"+userId;
   try{
@@ -358,6 +363,9 @@ export default{async fetch(request,env,ctx){
  const authResponse=await fetch(env.SUPABASE_URL+"/auth/v1/user",{headers:{"apikey":env.SUPABASE_ANON_KEY,"Authorization":authorization}});
  if(!authResponse.ok)return json({error:"Session expired or invalid. Sign in again."},401,origin);
  const user=await authResponse.json();if(!user?.id)return json({error:"Unable to verify account."},401,origin);
+ const ownerAccess=getOwnerAccessStatus(user.id,env.ORBIT_FORGE_ALLOWED_USER_ID);
+ if(ownerAccess==="not_configured")return json({error:"Owner access is not configured."},503,origin);
+ if(ownerAccess==="forbidden")return json({error:"This account is not authorized."},403,origin);
  const contentLength=Number(request.headers.get("Content-Length")||"0");
  if(Number.isFinite(contentLength)&&contentLength>12000)return json({error:"Request body is too large."},413,origin);
  let body;try{body=await request.json();}catch{return json({error:"Invalid JSON body."},400,origin);}

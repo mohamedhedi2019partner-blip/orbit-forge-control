@@ -34,8 +34,10 @@ jobs:
         with:
           deno-version: v2.x
       - name: Test Supabase Edge Function helpers and task ledger
-        run: deno test supabase/functions/orbit-forge-dispatch/index_test.ts supabase/functions/orbit-forge-dispatch/agent_task_ledger_test.ts
+        run: deno test supabase/functions/orbit-forge-dispatch/index_test.ts supabase/functions/orbit-forge-dispatch/agent_task_ledger_test.ts supabase/functions/orbit-forge-repository-inspector/index_test.ts
       - name: Type-check production Supabase Edge Function
         run: deno check supabase/functions/orbit-forge-dispatch/index.ts
       - name: Type-check Staging Supabase Edge Function
         run: deno check supabase/functions/orbit-forge-dispatch-staging/index.ts
+      - name: Type-check GitHub repository inspector
+        run: deno check supabase/functions/orbit-forge-repository-inspector/index.ts

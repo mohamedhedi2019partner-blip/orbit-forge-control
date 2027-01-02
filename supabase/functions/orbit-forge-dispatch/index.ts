@@ -3,6 +3,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 
 import { ALLOWED_ORIGINS, corsHeadersFor, reply, validatePrompt } from "../_shared/http.ts";
 import { persistCompletedAgentTasks, persistFailedAgentTasks } from "../_shared/agent-task-ledger.ts";
+import { getOwnerAccessStatus } from "../_shared/owner-access.ts";
 
 const WORKER_URL = "https://orbit-forge-ai.mohamedhedi2019partner.workers.dev/run";
 
@@ -58,6 +59,16 @@ Deno.serve(async (req: Request) => {
 
   const { data: authData, error: authError } = await supabase.auth.getUser(token);
   if (authError || !authData.user) return reply(401, { error: "invalid_session" }, origin);
+  const ownerAccess = getOwnerAccessStatus(
+    authData.user.id,
+    Deno.env.get("ORBIT_FORGE_ALLOWED_USER_ID"),
+  );
+  if (ownerAccess === "not_configured") {
+    return reply(503, { error: "owner_access_not_configured" }, origin);
+  }
+  if (ownerAccess === "forbidden") {
+    return reply(403, { error: "account_not_authorized" }, origin);
+  }
 
   // Service-role access stays server-side and is used only for the task ledger.
   // The project uses a custom secret name because Supabase reserves SUPABASE_* names.
