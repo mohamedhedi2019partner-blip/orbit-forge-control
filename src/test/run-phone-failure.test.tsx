@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RunPage } from "@/routes/run";
+import { getDispatchFunctionName } from "@/lib/dispatch-target";
 
 const supabaseMocks = vi.hoisted(() => ({
   getSession: vi.fn(),
@@ -96,6 +97,16 @@ describe("phone Ollama run lifecycle", () => {
     });
   });
 
+  it("routes every non-production host to Staging instead of production", () => {
+    expect(getDispatchFunctionName("orbit-forge-control.vercel.app")).toBe(
+      "orbit-forge-dispatch",
+    );
+    expect(
+      getDispatchFunctionName("orbit-forge-control-git-feat-preview.vercel.app"),
+    ).toBe("orbit-forge-dispatch-staging");
+    expect(getDispatchFunctionName("localhost")).toBe("orbit-forge-dispatch-staging");
+  });
+
   it("uses the Supabase Functions client for authenticated dispatch", async () => {
     window.localStorage.setItem("orbit-forge-ai-provider-v1", "cloudflare");
     supabaseMocks.getSession.mockResolvedValueOnce({
@@ -129,7 +140,7 @@ describe("phone Ollama run lifecycle", () => {
 
     await waitFor(() => {
       expect(supabaseMocks.invoke).toHaveBeenCalledWith(
-        "orbit-forge-dispatch",
+        "orbit-forge-dispatch-staging",
         expect.objectContaining({
           body: { prompt: "اكتب ملخصًا قصيرًا" },
           headers: { Authorization: "Bearer test-access-token" },

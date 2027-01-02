@@ -4,6 +4,7 @@ import type { Session } from "@supabase/supabase-js";
 import { Notice, PageHeader } from "@/components/hub/PageHeader";
 import { VoiceInput, VoiceOutput } from "@/components/hub/VoiceControls";
 import { supabase } from "@/integrations/supabase/client";
+import { getDispatchFunctionName } from "@/lib/dispatch-target";
 import {
   getOllamaFailureKind,
   inferOllamaHost,
@@ -95,13 +96,8 @@ function readDeviceProvider(): RunProvider {
 
 const IS_STAGING_HOST =
   typeof window !== "undefined" &&
-  [
-    "orbit-forge-control-git-stag-a4a106-mohamedhedi2019partner-7493.vercel.app",
-    "orbit-forge-control-git-repa-c0cc88-mohamedhedi2019partner-7493.vercel.app",
-  ].includes(window.location.hostname);
-const DISPATCH_FUNCTION_NAME = IS_STAGING_HOST
-  ? "orbit-forge-dispatch-staging"
-  : "orbit-forge-dispatch";
+  window.location.hostname.endsWith(".vercel.app") &&
+  window.location.hostname !== "orbit-forge-control.vercel.app";
 
 export const Route = createFileRoute("/run")({
   head: () => ({
@@ -390,7 +386,7 @@ export function RunPage() {
       if (!activeSession)
         throw new Error("يلزم تسجيل الدخول بواسطة Google قبل استعمال Cloudflare.");
       const { data, error: dispatchError } = await supabase.functions.invoke<DispatchResponse>(
-        DISPATCH_FUNCTION_NAME,
+        getDispatchFunctionName(window.location.hostname),
         {
           body: {
             prompt: educationalMode
