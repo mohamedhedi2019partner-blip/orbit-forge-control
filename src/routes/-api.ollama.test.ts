@@ -30,9 +30,11 @@ describe("same-origin Ollama phone proxy", () => {
     const forwarded = JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body)) as {
       model: string;
       messages: { content: string }[];
+      options: { num_predict: number };
     };
     expect(forwarded.model).toBe("qwen3:4b");
     expect(forwarded.messages[1]?.content).toContain("17 times 23");
+    expect(forwarded.options.num_predict).toBe(384);
     await expect(response.json()).resolves.toMatchObject({
       message: { content: "391" },
     });

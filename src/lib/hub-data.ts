@@ -9,7 +9,7 @@ export interface Integration {
   /** What is actually connected, and where. This is not an in-app API health claim. */
   connectionNote: string;
   setup: string[];
-  /** Server-side secret names that a future integration would need. Never values. */
+  /** Server-side secret names required by the integration. Never values. */
   secretNames: string[];
   docsUrl: string;
 }
@@ -105,13 +105,13 @@ export const integrations: Integration[] = [
     group: "build",
     role: "المستودعات والمراجعة (PR)",
     connectionNote:
-      "مستودع GitHub مربوط بأدوات ChatGPT ويُستخدم لتطوير المشروع؛ لا يوجد GitHub App مستقل داخل التطبيق.",
+      "يوجد فاحص قراءة فقط داخل التطبيق؛ لا يُعدّ متحققًا حتى ينجح الفحص بحساب المالك. لا يكتب في المستودع.",
     setup: [
-      "إنشاء GitHub App بصلاحيات قراءة فقط",
-      "تخزين المفتاح الخاص كسرّ على الخادم",
-      "اختبار قراءة المستودعات والـ PRs",
+      "تسجيل الدخول بحساب المالك المصرّح به",
+      "ضبط GITHUB_TOKEN بصلاحيات Metadata وContents للقراءة فقط كسرّ على الخادم",
+      "اختبار قراءة اسم المستودع والفرع وآخر commit من /run",
     ],
-    secretNames: ["GITHUB_APP_ID", "GITHUB_PRIVATE_KEY"],
+    secretNames: ["ORBIT_FORGE_ALLOWED_USER_ID", "GITHUB_TOKEN"],
     docsUrl: "https://docs.github.com/en/apps",
   },
   {

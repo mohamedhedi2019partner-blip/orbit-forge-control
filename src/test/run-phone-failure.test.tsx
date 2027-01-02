@@ -138,4 +138,83 @@ describe("phone Ollama run lifecycle", () => {
     });
     expect(await screen.findByText("تمت المهمة.")).toBeInTheDocument();
   });
+
+  it("uses the authenticated read-only GitHub inspector and shows its result", async () => {
+    supabaseMocks.getSession.mockResolvedValueOnce({
+      data: { session: { access_token: "test-access-token" } },
+      error: null,
+    });
+    supabaseMocks.invoke.mockResolvedValueOnce({
+      data: {
+        success: true,
+        inspection: {
+          repository: "mohamedhedi2019partner-blip/orbit-forge-control",
+          repository_url: "https://github.com/mohamedhedi2019partner-blip/orbit-forge-control",
+          default_branch: "main",
+          visibility: "private",
+          latest_commit: {
+            sha: "a".repeat(40),
+            message: "Fix the build",
+            date: "2026-12-21T20:00:00Z",
+          },
+          access: "read_only",
+          inspected_at: "2026-12-21T20:00:00Z",
+        },
+      },
+      error: null,
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ models: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      ),
+    );
+    render(<RunPage />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "افحص المستودع" }));
+
+    expect(await screen.findByText("Fix the build")).toBeInTheDocument();
+    expect(supabaseMocks.invoke).toHaveBeenCalledWith(
+      "orbit-forge-repository-inspector",
+      { body: {} },
+    );
+    expect(supabaseMocks.invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it("explains that the GitHub token must remain server-side when it is not configured", async () => {
+    supabaseMocks.getSession.mockResolvedValueOnce({
+      data: { session: { access_token: "test-access-token" } },
+      error: null,
+    });
+    supabaseMocks.invoke.mockResolvedValueOnce({
+      data: null,
+      error: {
+        message: "Edge Function returned a non-2xx status code",
+        context: new Response(
+          JSON.stringify({ error: "github_provider_not_configured" }),
+          { status: 503 },
+        ),
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ models: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      ),
+    );
+    render(<RunPage />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "افحص المستودع" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "رمز GitHub للقراءة غير مضبوط على الخادم",
+    );
+    expect(screen.queryByText("Fix the build")).not.toBeInTheDocument();
+  });
 });

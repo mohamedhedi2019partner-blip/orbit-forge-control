@@ -7,11 +7,7 @@ const MAX_SYSTEM_LENGTH = 8_000;
 const MAX_REQUEST_BYTES = 64_000;
 const OLLAMA_PROXY_TIMEOUT_MS = 300_000;
 
-function jsonResponse(
-  body: unknown,
-  status = 200,
-  headers: Record<string, string> = {},
-): Response {
+function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { "Content-Type": "application/json; charset=utf-8", ...headers },
@@ -89,7 +85,7 @@ export async function handleOllamaProxyRequest(
         { role: "system", content: input.system },
         { role: "user", content: input.prompt },
       ],
-      options: { temperature: 0.2, num_predict: 220 },
+      options: { temperature: 0.2, num_predict: 384 },
     },
     fetcher,
   );
@@ -131,8 +127,7 @@ async function proxyOllama(
     const wasCancelled = request.signal.aborted;
     const timedOut = error instanceof Error && error.name === "TimeoutError";
     const cause = error instanceof Error ? error.cause : undefined;
-    const rawCode =
-      cause && typeof cause === "object" && "code" in cause ? cause.code : undefined;
+    const rawCode = cause && typeof cause === "object" && "code" in cause ? cause.code : undefined;
     const allowedCodes = new Set([
       "ECONNREFUSED",
       "ETIMEDOUT",
@@ -148,7 +143,7 @@ async function proxyOllama(
       requestId,
       endpoint: path,
       model: body?.model ?? null,
-      code: wasCancelled ? "CLIENT_CANCELLED" : timedOut ? "ETIMEDOUT" : code ?? "UPSTREAM_ERROR",
+      code: wasCancelled ? "CLIENT_CANCELLED" : timedOut ? "ETIMEDOUT" : (code ?? "UPSTREAM_ERROR"),
       durationMs: Date.now() - startedAt,
     });
     return jsonResponse(

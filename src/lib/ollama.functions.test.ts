@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  cleanOllamaChatContent,
   inferOllamaHost,
   normalizeOllamaHost,
   probeOllama,
@@ -10,6 +11,60 @@ describe("Ollama provider", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  it("keeps only Qwen3 answer text after a think closing tag", () => {
+    expect(
+      cleanOllamaChatContent("qwen3:4b", "<think>private reasoning</think>\nFinal answer."),
+    ).toBe("Final answer.");
+  });
+
+  it("preserves Qwen3 content when the think closing tag is absent", () => {
+    const content = "<think>possibly an answer without the expected closing marker";
+    expect(cleanOllamaChatContent("qwen3:4b", content)).toBe(content);
+  });
+
+  it("preserves Qwen3 content when a closing tag has no answer after it", () => {
+    const content = "<think>reasoning only</think>";
+    expect(cleanOllamaChatContent("qwen3:4b", content)).toBe(content);
+  });
+
+  it("does not interpret think tags for other model response formats", () => {
+    const content = "analysis </think>final from another model";
+    expect(cleanOllamaChatContent("llama3:8b", content)).toBe(content);
+  });
+
+  it("passes cleaned Qwen3 output through all Council roles", async () => {
+    const responses = [
+      "<think>private planning</think>خطة قصيرة.",
+      '{"answer":"4","evidence":"2+2=4."}',
+      '{"complete":true,"missing":[]}',
+      '<think>private coordination</think>{"answer":"4","complete":true}',
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(() =>
+        Promise.resolve(
+          new Response(JSON.stringify({ message: { content: responses.shift() } }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
+        ),
+      ),
+    );
+
+    const result = await runOllamaCouncil("احسب 2+2.", "qwen3:4b");
+
+    expect(result.success, JSON.stringify(result)).toBe(true);
+    expect(result.final).toBe("4");
+    expect(result.agents.map(({ role }) => role)).toEqual([
+      "Planner",
+      "Specialist",
+      "Reviewer",
+      "Coordinator",
+    ]);
+    expect(result.agents[0]?.result).toBe("خطة قصيرة.");
+    expect(JSON.stringify(result.agents)).not.toContain("private");
   });
 
   it("normalizes a host and uses localhost by default", () => {
@@ -340,6 +395,49 @@ describe("Ollama provider", () => {
     expect(result.review.complete).toBe(false);
     expect(result.success).toBe(false);
     expect(result.final).toContain("تعذّر اعتماد جواب نهائي");
+  });
+
+  it("uses educational guidance across all four roles and repairs an unstructured explanation", async () => {
+    const responses = [
+      "1. نفهم السؤال. 2. نجمع العددين.",
+      '{"answer":"1. عنا 2 و2.\\n2. 2+2=4، باهي.","evidence":"جمع مباشر."}',
+      '{"complete":true,"missing":[]}',
+      '{"answer":"2+2=4","complete":true}',
+      '{"answer":"1. عنا زوز وحدات.\\n2. نزيدوهم بزوز آخرين؛ المجموع 4، باهي.","complete":true}',
+    ];
+    const fetchMock = vi.fn().mockImplementation((_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body)) as {
+        messages: Array<{ role: string; content: string }>;
+        options?: { num_predict?: number };
+      };
+      const system = body.messages[0]?.content ?? "";
+      expect(system).toContain("الوضع التعليمي");
+      expect(body.messages[1]?.content).toContain("/no_think");
+      expect(body.options?.num_predict).toBe(384);
+      if (system.startsWith("أنت المخطّط")) expect(system).toContain("ولا تتجاوز 40 كلمة");
+      return Promise.resolve(
+        new Response(JSON.stringify({ message: { content: responses.shift() } }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await runOllamaCouncil("علّمني 2+2 خطوة بخطوة بالتونسي.", "qwen3:4b", {
+      educationalMode: true,
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(result.success).toBe(true);
+    expect(result.final).toContain("1.");
+    expect(result.stageTimings.map(({ role }) => role)).toEqual([
+      "Planner",
+      "Specialist",
+      "Reviewer",
+      "Coordinator",
+      "Coordinator",
+    ]);
   });
 
   it("retries a wrong multiplication even when the Reviewer incorrectly approves it", async () => {

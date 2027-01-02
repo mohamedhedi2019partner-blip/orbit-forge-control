@@ -46,6 +46,18 @@ export const OLLAMA_MAX_RETRIES = 1;
 
 export type OllamaFailureKind = "timeout" | "cancelled" | "network" | "model" | "request";
 
+export function cleanOllamaChatContent(model: string, content: string): string {
+  const trimmedContent = content.trim();
+  if (!model.trim().toLowerCase().startsWith("qwen3")) return trimmedContent;
+
+  const closeTag = "</think>";
+  const closeIndex = content.toLowerCase().lastIndexOf(closeTag);
+  if (closeIndex < 0) return trimmedContent;
+
+  const answer = content.slice(closeIndex + closeTag.length).trim();
+  return answer || trimmedContent;
+}
+
 export function getOllamaFailureKind(error: unknown, wasCancelled = false): OllamaFailureKind {
   if (wasCancelled || (error instanceof Error && error.name === "AbortError")) return "cancelled";
   if (
@@ -300,13 +312,22 @@ async function chatOllama(
     try {
       const normalizedHost = normalizeOllamaHost(host);
       const usesProxy = normalizedHost === OLLAMA_SAME_ORIGIN_PROXY;
+      const requestPrompt = model.toLowerCase().startsWith("qwen3")
+        ? `${prompt}\n/no_think`
+        : prompt;
       const response = await fetch(usesProxy ? normalizedHost : `${normalizedHost}/api/chat`, {
         method: "POST",
         signal: stageSignal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
           usesProxy
-            ? { action: "chat", model, system, prompt, ...(format ? { format } : {}) }
+            ? {
+                action: "chat",
+                model,
+                system,
+                prompt: requestPrompt,
+                ...(format ? { format } : {}),
+              }
             : {
                 model,
                 stream: false,
@@ -315,9 +336,9 @@ async function chatOllama(
                 ...(format ? { format } : {}),
                 messages: [
                   { role: "system", content: system },
-                  { role: "user", content: prompt },
+                  { role: "user", content: requestPrompt },
                 ],
-                options: { temperature: 0.2, num_predict: 220 },
+                options: { temperature: 0.2, num_predict: 384 },
               },
         ),
       });
@@ -370,7 +391,7 @@ async function chatOllama(
         requestId,
         durationMs: Date.now() - startedAt,
       });
-      return payload.message.content.trim();
+      return cleanOllamaChatContent(model, payload.message.content);
     } catch (error) {
       lastError = error;
       console.warn("[ollama-client]", {
@@ -449,11 +470,11 @@ function normalizeSpecialistOutput(value: string): string {
   }
 }
 
-function isDirectAnswer(value: string): boolean {
+function isDirectAnswer(value: string, maxLength = 800): boolean {
   const text = value.trim();
   return (
     text.length > 0 &&
-    text.length <= 800 &&
+    text.length <= maxLength &&
     !/^(okay\b|let me\b|let's\b|the user\b|first[,.:]|hmm\b|wait\b|i need to\b|step by step\b|من الواضح أنني أفكر|دعني أفكر)/i.test(
       text,
     )
@@ -469,10 +490,16 @@ function visibleStageOutput(value: string): string {
 export async function runOllamaCouncil(
   prompt: string,
   model: string,
-  options: { host?: string; signal?: AbortSignal; maxAttempts?: number } = {},
+  options: {
+    host?: string;
+    signal?: AbortSignal;
+    maxAttempts?: number;
+    educationalMode?: boolean;
+  } = {},
 ): Promise<CouncilRunResult> {
   const host = normalizeOllamaHost(options.host ?? DEFAULT_HOST);
   const maxAttempts = Math.max(1, Math.min(3, options.maxAttempts ?? 2));
+  const educationalMode = options.educationalMode === true;
   const projectName = prompt.match(/المشاريع المحلية:\s*([^\n]+)/)?.[1]?.trim();
   const localTasks = prompt.match(/المهام المحلية:\s*([^\n]+)/)?.[1]?.trim();
   const openTask = localTasks
@@ -483,9 +510,15 @@ export async function runOllamaCouncil(
   const memoryText = prompt.match(/الذاكرة المحلية:\s*([^\n]+)/)?.[1]?.trim();
   const taskRequest = prompt.split(/\n(?:السياق المحلي المسجل على الجهاز:|المشاريع المحلية:)/)[0];
   const arithmeticCheck = parseSimpleArithmetic(taskRequest);
-  const tunisianRequested = /بالتونسي|بالدارجة التونسية|اللهجة التونسية|tunisian/i.test(
-    taskRequest,
-  );
+  const tunisianRequested =
+    educationalMode || /بالتونسي|بالدارجة التونسية|اللهجة التونسية|tunisian/i.test(taskRequest);
+  const approvedKnowledgeIncluded = prompt.includes("المعارف المعتمدة محليًا:");
+  const educationalGuidance = educationalMode
+    ? " الوضع التعليمي مفعّل: اشرح باللهجة التونسية بالعربية خطوة بخطوة، رقّم الخطوات، وعرّف المصطلحات الضرورية بمثال بسيط عند الحاجة."
+    : "";
+  const knowledgeReviewGuidance = approvedKnowledgeIncluded
+    ? " طابق أي معلومة محلية مستخدمة مع نص المعارف المعتمدة المرفق؛ لا تنسب له معلومة غير موجودة فيه ولا تدّعِ تحققًا مستقلًا."
+    : "";
   const requestedProject = /اسم المشروع|project name/i.test(taskRequest);
   const requestedTask = /المهمة المفتوحة|عنوان المهمة|open task/i.test(taskRequest);
   const requestedMemory =
@@ -566,14 +599,14 @@ export async function runOllamaCouncil(
   while (attempt <= maxAttempts) {
     plan = await runStage(
       "Planner",
-      "أنت المخطّط. نفّذ طلب المستخدم بالعربية التونسية أو العربية الفصحى الواضحة. ضع خطوات تنفيذ عملية، لا تقدّم خطة نظرية فقط.",
-      `المهمة: ${prompt}\nاعمل مخططًا عمليًا قصيرًا ومحددًا.`,
+      `أنت المخطّط. نفّذ طلب المستخدم بالعربية التونسية أو العربية الفصحى الواضحة. ضع خطوات تنفيذ عملية، لا تقدّم خطة نظرية فقط. اكتب الخطة في نقطة أو نقطتين، ولا تتجاوز 40 كلمة.${educationalGuidance}${knowledgeReviewGuidance}`,
+      `المهمة: ${prompt}\nاعمل مخططًا عمليًا في نقطة أو نقطتين، ولا تتجاوز 40 كلمة.`,
       attempt,
     );
     specialist = normalizeSpecialistOutput(
       await runStage(
         "Specialist",
-        'أنت المتخصّص. نفّذ المطلوب وصحح الأخطاء. أجب بلغة ولهجة المستخدم؛ إذا طلب التونسي استعمل الدارجة التونسية بالعربية ولا تكتب بالإنجليزية. أخرج JSON فقط بالشكل {"answer":"إجابة مباشرة وموجزة","evidence":"دليل أو تحقق مختصر"}. لا تكتب مقدمات أو تفكيرًا سرديًا، ولا تخترع معلومات.',
+        `أنت المتخصّص. نفّذ المطلوب وصحح الأخطاء. أجب بلغة ولهجة المستخدم؛ إذا طلب التونسي استعمل الدارجة التونسية بالعربية ولا تكتب بالإنجليزية. أخرج JSON فقط بالشكل {"answer":"إجابة مباشرة وموجزة","evidence":"دليل أو تحقق مختصر"}. لا تكتب مقدمات أو تفكيرًا سرديًا، ولا تخترع معلومات.${educationalGuidance}${knowledgeReviewGuidance}`,
         `المهمة الأصلية:\n${prompt}\n\nمخطط المخطّط:\n${plan}${
           attempt > 1
             ? `\n\nملاحظة مراجعة اكتمال من المحاولة السابقة:\n${review}${reviewFeedback}`
@@ -585,7 +618,7 @@ export async function runOllamaCouncil(
     );
     review = await runStage(
       "Reviewer",
-      'أنت المراجع. قيّم الإجابة ضد المهمة الأصلية بدقة. أقبل الدارجة التونسية ولا ترفض الإجابة لمجرد اللهجة. أجب بمفتاح JSON واحد فقط: {"complete": boolean, "missing": ["..."]}. لا تستخدم نبرة لا نهائية.',
+      `أنت المراجع. قيّم الإجابة ضد المهمة الأصلية بدقة. أقبل الدارجة التونسية ولا ترفض الإجابة لمجرد اللهجة. أجب بمفتاح JSON واحد فقط: {"complete": boolean, "missing": ["..."]}. لا تستخدم نبرة لا نهائية.${educationalGuidance}${educationalMode ? " افحص ترتيب الخطوات ووضوحها واكتمالها وصحة النتيجة؛ اذكر الخطوة الناقصة أو التناقض بدل الموافقة." : ""}${knowledgeReviewGuidance}`,
       `المهمة الأصلية:\n${prompt}\n\nالإجابة الحالية:\n${specialist}${
         arithmeticCheck
           ? `\n\nتحقق حسابي مستقل: ${arithmeticCheck.expression} = ${arithmeticCheck.expected}. ارفض أي نتيجة مختلفة.`
@@ -614,7 +647,7 @@ export async function runOllamaCouncil(
 
   const coordinatorDraft = await runStage(
     "Coordinator",
-    'أنت المنسّق. لا تكشف التفكير الداخلي ولا تلخّصه. أخرج JSON صالحًا فقط بالشكل {"answer":"إجابة مباشرة لا تتجاوز جملتين","complete":true أو false}. إذا طلب المستخدم الدارجة التونسية فاكتب بالعربية التونسية الطبيعية، واستعمل تعبيرًا يوميًا مناسبًا للسياق مثل "موش" أو "غالطة"، لا بالفصحى وحدها أو بالإنجليزية. تجنّب إضافة كلمات حشو غير لازمة. يجب أن تكون الإجابة بالعربية إذا طُلب ذلك. استعمل نتائج الأدوار السابقة وسياق المهمة فقط. إذا طُلبت حقائق محلية، انقل كل قيمة مطلوبة كما هي إلى answer ولا تسقط أيًا منها.',
+    `أنت المنسّق. لا تكشف التفكير الداخلي ولا تلخّصه. أخرج JSON صالحًا فقط بالشكل {"answer":"${educationalMode ? "شرح تونسي مباشر في خطوات مرقّمة، حتى 5 خطوات" : "إجابة مباشرة لا تتجاوز جملتين"}","complete":true أو false}. إذا طلب المستخدم الدارجة التونسية فاكتب بالعربية التونسية الطبيعية، واستعمل تعبيرًا يوميًا مناسبًا للسياق مثل "موش" أو "غالطة"، لا بالفصحى وحدها أو بالإنجليزية. تجنّب إضافة كلمات حشو غير لازمة. يجب أن تكون الإجابة بالعربية إذا طُلب ذلك. استعمل نتائج الأدوار السابقة وسياق المهمة فقط. إذا طُلبت حقائق محلية، انقل كل قيمة مطلوبة كما هي إلى answer ولا تسقط أيًا منها.${educationalGuidance}${knowledgeReviewGuidance}`,
     `المهمة الأصلية:\n${prompt}\n\nالمخطط:\n${plan}\n\nحل المتخصّص:\n${specialist}\n\nمراجعة اكتمال:\n${review}${reviewFeedback}${localFactsReminder}${
       arithmeticCheck
         ? `\n\nتحقق حسابي مستقل: ${arithmeticCheck.expression} = ${arithmeticCheck.expected}. اذكر النتيجة الصحيحة في الجواب النهائي.`
@@ -628,8 +661,14 @@ export async function runOllamaCouncil(
   const evaluateQuality = (answer: string, complete: boolean): string[] => {
     const issues: string[] = [];
     if (!parsedReview.complete) issues.push(...parsedReview.missing);
-    if (!complete || !isDirectAnswer(answer)) {
+    if (!complete || !isDirectAnswer(answer, educationalMode ? 1800 : 800)) {
       issues.push("المنسّق لم يُخرج جوابًا نهائيًا مباشرًا بصيغة قابلة للتحقق");
+    }
+    if (
+      educationalMode &&
+      !/(?:^|\n)\s*(?:\d+[.)]|[٠-٩]+[.)]|خطوة(?:\s+\d+)?|أولًا|أوّلًا)/i.test(answer)
+    ) {
+      issues.push("الشرح التعليمي لا يحتوي على خطوات واضحة ومرقّمة");
     }
     if (/بالتونسي|بالعربية|arabic|tunisian/i.test(prompt) && !/[\u0600-\u06ff]/.test(answer)) {
       issues.push("الجواب النهائي لم يلتزم باللغة العربية المطلوبة");
@@ -672,6 +711,8 @@ export async function runOllamaCouncil(
     issue.startsWith("الجواب النهائي لم يذكر") ||
     issue.startsWith("الجواب النهائي لم يؤكد نتيجة") ||
     issue.startsWith("الجواب النهائي لم يلتزم بالدارجة التونسية الطبيعية") ||
+    issue.startsWith("الجواب النهائي لم يلتزم باللغة العربية المطلوبة") ||
+    issue.startsWith("الشرح التعليمي لا يحتوي على خطوات واضحة ومرقّمة") ||
     issue.startsWith("الجواب النهائي لا يطابق التحقق الحسابي:");
   if (
     parsedReview.complete &&
@@ -682,7 +723,7 @@ export async function runOllamaCouncil(
   ) {
     const correction = await runStage(
       "Coordinator",
-      'أنت المنسّق. أخرج JSON صالحًا فقط بالشكل {"answer":"...","complete":true}. انسخ الحقائق المطلوبة حرفيًا، وحافظ على أي نتائج أخرى من الإجابة السابقة، وصحّح الحساب عند إعطاء ناتج تحقق مستقل. إذا طلب المستخدم الدارجة التونسية فأعد الصياغة بعبارات تونسية يومية وطبيعية.',
+      `أنت المنسّق. أخرج JSON صالحًا فقط بالشكل {"answer":"...","complete":true}. انسخ الحقائق المطلوبة حرفيًا، وحافظ على أي نتائج أخرى من الإجابة السابقة، وصحّح الحساب عند إعطاء ناتج تحقق مستقل. إذا طلب المستخدم الدارجة التونسية فأعد الصياغة بعبارات تونسية يومية وطبيعية.${educationalGuidance}${educationalMode ? " قسّم الشرح إلى خطوات قصيرة ومرقّمة باللهجة التونسية." : ""}${knowledgeReviewGuidance}`,
       [
         `المسودة السابقة: ${final}`,
         tunisianRequested

@@ -12,12 +12,18 @@ async function loadWorkerUtilities() {
     .replace(/^export /gm, "");
   const load = new Function(
     helpers +
-      "\nreturn { extractText, cleanText, parseUsageCounter, getOwnerAccessStatus, isReviewApproved, isArithmeticOnlyRejection, isUnrequestedDialectOnlyRejection, isFalseDialectPositiveRejection, isSentenceCountOnlyRejection, findArithmeticErrors, getArithmeticFailure, getCorruptionReason, validateAgentOutput, buildAgentRunOptions, getAgentOutputTokenLimit, getRequestedSentenceCount, countSentences, getSentenceCountFailure, getRequestedLanguage, getLanguageFailure, maskArithmeticForReviewer, maskSentenceCountRequirementForReviewer, buildReviewerTask, MAX_OUTPUT_TOKENS, RETRY_OUTPUT_TOKENS };",
+      "\nreturn { extractText, cleanText, parseUsageCounter, getOwnerAccessStatus, isReviewApproved, isArithmeticOnlyRejection, isUnrequestedDialectOnlyRejection, isFalseDialectPositiveRejection, isSentenceCountOnlyRejection, findArithmeticErrors, getArithmeticFailure, getCorruptionReason, validateAgentOutput, buildAgentRunOptions, getAgentOutputTokenLimit, getRequestedSentenceCount, countSentences, getSentenceCountFailure, getRequestedLanguage, getLanguageFailure, maskArithmeticForReviewer, maskSentenceCountRequirementForReviewer, buildReviewerTask, DAILY_TASK_LIMIT, DAILY_USER_TASK_LIMIT, MAX_OUTPUT_TOKENS, RETRY_OUTPUT_TOKENS };",
   );
   return load();
 }
 
 describe("deployed Worker pure helpers", () => {
+  it("keeps the project cap at 20 and owner account cap at 100 daily tasks", async () => {
+    const { DAILY_TASK_LIMIT, DAILY_USER_TASK_LIMIT } = await loadWorkerUtilities();
+    expect(DAILY_TASK_LIMIT).toBe(20);
+    expect(DAILY_USER_TASK_LIMIT).toBe(100);
+  });
+
   it("fails owner authorization closed for missing or non-owner UUIDs", async () => {
     const { getOwnerAccessStatus } = await loadWorkerUtilities();
     const ownerId = "11111111-2222-4333-8444-555555555555";
